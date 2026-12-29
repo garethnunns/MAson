@@ -2992,7 +2992,7 @@ local function welcome()
         name = 'MAson',
         version = PLUGIN_VERSION,
         api = API_VERSION,
-        docs = 'https://garethnunns.github.io/mason/',
+        docs = 'https://garethnunns.github.io/MAson/',
         info = '/api/v1/info',
     }
 end

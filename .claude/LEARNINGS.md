@@ -143,3 +143,7 @@ What the System Info window shows, read from Lua (onPC 2.5.1.1):
 - Memory is `MemoryFootprint` and `MemoryLimit` in bytes, on ShowData and on its MediaPools.
 - Drives are `Root().Temp.DriveCollect`'s children: `Name`, `DriveType` (`Internal`, `Removeable`, spelt so), and `FreeSpace`/`TotalSpace` rounded to GB; the methods `GetMBFreeSpace()` and `GetMBTotalSpace()` give MB. `SelectedDrive()` is the one selected.
 - The network is `Root().MAnetSocket`: `HostName`, `Session`, `Status`, `PrimaryIP` (`No Cable` without one), `EnableSFTP` (Yes on onPC too), and `HostTypes`, one child per kind of station (`Console`, `onPC`, `PU`, `NetworkNode` and more) whose children are the stations in the session. System Info's bracketed counts (`0(8)`) aren't among them.
+
+## GitHub Pages
+
+- The docs' address has the repository's name in it, capitals and all: https://garethnunns.github.io/MAson/. Renaming the repository from `mason` broke the old one, as Pages doesn't redirect and is case-sensitive, though GitHub's own links do. 0.5.0 and before answer `GET /` with the old address.

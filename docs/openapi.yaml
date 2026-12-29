@@ -2955,7 +2955,7 @@ components:
         docs:
           type: string
           description: 'Where these docs are.'
-          example: https://garethnunns.github.io/mason/
+          example: https://garethnunns.github.io/MAson/
         info:
           type: string
           description: 'Where to ask what''s allowed.'

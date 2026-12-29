@@ -92,7 +92,7 @@ function M.page(decode)
   local tag
   for _, route in ipairs(M.routes()) do
     if route[4] ~= tag then tag = route[4]; add('\n## ' .. tag .. '\n\n' .. heading .. '\n' .. rule) end
-    local row = string.format('| [`%s %s`](https://garethnunns.github.io/mason/#/%s/%s) |', route[1], route[2], tag:lower():gsub('%s', '-'), route[3]:lower())
+    local row = string.format('| [`%s %s`](https://garethnunns.github.io/MAson/#/%s/%s) |', route[1], route[2], tag:lower():gsub('%s', '-'), route[3]:lower())
     for _, run in ipairs(runs) do
       local ok = run.routes[route[1] .. ' ' .. route[2]]
       row = row .. ' ' .. (ok and '✓' or ok == false and '✗' or '-') .. ' |'

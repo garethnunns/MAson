@@ -110,7 +110,7 @@ build() {
   grep -q 'og:image' "$dir/index.html" || { echo "No <head> in $dir/index.html for its tags"; exit 1; }
 }
 
-BASE=${DOCS_URL:-https://garethnunns.github.io/mason/}
+BASE=${DOCS_URL:-https://garethnunns.github.io/MAson/}
 TAGLINE='A REST API for grandMA3'
 
 rm -rf "$out"

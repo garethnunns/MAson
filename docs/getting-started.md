@@ -9,4 +9,4 @@
 
 The first time it starts in a show it adds its logo: an Image and an Appearance named MAson, put on its pool item.
 
-Reading is always allowed; creating, updating, deleting and playback are each off until allowed in its window. The [API docs](https://garethnunns.github.io/mason/) have every route, what it takes and what it answers, and the [README](https://github.com/garethnunns/mason#routes) lists them.
+Reading is always allowed; creating, updating, deleting and playback are each off until allowed in its window. The [API docs](https://garethnunns.github.io/MAson/) have every route, what it takes and what it answers, and the [README](https://github.com/garethnunns/mason#routes) lists them.
