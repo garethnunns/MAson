@@ -12,6 +12,7 @@
 A grandMA3 plugin that serves the show data over plain HTTP, so other programs can read it and, once allowed, change it. grandMA3 has no network API for its show data (OSC takes commands in, and the web remote is a picture of the screen); this plugin answers from inside MA.
 
 - **Reading is always allowed**; **creating, updating, deleting and playback are each off** until allowed on the console. A command line, loading a show and joining a session need creating, updating and deleting.
+- What a request adds or deletes is one Oops on the console. Changing a property isn't undone by Oops.
 - Covers the show's pools, playback and patch, and the Network, In & Out, DMX Protocols and Backup menus.
 - Plain HTTP and JSON, with CORS open, so a web page can ask it as well as a script.
 - Tested on grandMA3 onPC 2.3.2, 2.4.2.2, 2.5.1 and 2.5.1.1: [what's been tried on each](docs/compatibility.md).
@@ -115,6 +116,12 @@ Everything is under `/api/v1`. Errors come back as `{"error": "..."}` with a sta
 | [`POST /command`](https://garethnunns.github.io/mason/#/commands/runcommand) | create, update and delete | Runs `{"command": "..."}` as typed on the command line |
 
 Each request is answered on grandMA3's own thread, between its frames, so keep them small: the whole patch of a show of 640 fixtures took 0.66 s to answer, and the console stands still for that long.
+
+## What uses it
+
+- [CueLinker](https://store.generativenoise.com/disguise/cuelinker/) - brings the cues and markers of a grandMA3 timecode onto the Disguise timeline
+- Pixel Map (unreleased) - makes DMX screens in Disguise from the fixtures patched in grandMA3
+- markery (unreleased) - a Mac app for marking up music for shows, which sends its cues to grandMA3 as a sequence and timecode
 
 ## Contributing
 

@@ -401,7 +401,12 @@ if playbackToo then
           return s.no == M and s.name == 'MAson song' and #s.cues == 200 and s.cues[1].name == 'Hit 1' and s.cues[200].number == 200 and not s.running end)
         change('POST', '/sequences/9002/cues', { number = 1.5, name = 'Between', inFade = 2 }, nil, function(c) return c.number == 1.5 and c.name == 'Between' and near(c.inFade, 2) end)
         change('POST', '/sequences/9002/cues', { cues = list({ { number = 300 }, { number = 250.25, name = 'Late' } }) }, '(a list)', function(b) return #b.cues == 2 and b.cues[2].number == 250.25 end)
+        -- Each request is one Oops. Undone, then sent again.
+        command('Oops /NoConfirm')
         local _, sequence = request('GET', '/sequences/9002')
+        report(sequence.cues and #sequence.cues == 201, 'Oops undoes a list of cues')
+        request('POST', '/sequences/9002/cues', { cues = list({ { number = 300 }, { number = 250.25, name = 'Late' } }) })
+        _, sequence = request('GET', '/sequences/9002')
         report(sequence.cues and #sequence.cues == 203 and sequence.cues[2].name == 'Between' and sequence.cues[202].name == 'Late', 'new cues go in their place')
         report(request('POST', '/sequences/9002/cues', { cues = list({ { number = 400 }, { number = 1 } }) }) == 400
           and #select(2, request('GET', '/sequences/9002')).cues == 203, 'a list of cues with one wrong adds none')
@@ -417,10 +422,22 @@ if playbackToo then
             local _, listed = request('GET', path)
             report(listed and listed.events and #listed.events == 500 and listed.events[2].cue.number == 2, 'they are listed ' .. label)
             change('DELETE', path, nil, label, function(d) return d.deleted == 500 end)
+            if label == '(500 events)' then
+              command('Oops /NoConfirm')
+              _, listed = request('GET', path)
+              report(#listed.events == 500 and listed.events[2].cue and listed.events[2].cue.number == 2, 'Oops brings back a track\'s events')
+              command('Oops /NoConfirm')
+              _, listed = request('GET', path)
+              report(#listed.events == 0, 'and again takes away what was sent')
+            end
           end
         end
         change('DELETE', '/show/DataPool/Timecodes/9002')
         change('DELETE', '/show/DataPool/Sequences/9002')
+        command('Oops /NoConfirm')
+        local _, back = request('GET', '/sequences/9002')
+        report(back.cues and #back.cues == 203, 'Oops brings back a sequence')
+        request('DELETE', '/show/DataPool/Sequences/9002')
       end
       -- A new timecode is given a track for a sequence, then events. What
       -- grandMA3 adds to the track itself is there by the next request.

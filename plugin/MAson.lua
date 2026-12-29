@@ -249,11 +249,39 @@ local function isHandle(value)
     return MAsonTest ~= nil and type(value) == 'table' and value.GetClass ~= nil
 end
 
+-- What a request adds and deletes is one step of grandMA3's Oops. Without a
+-- handle, Oops passes over it and undoes whatever came before. It's opened by
+-- the first change, as one with nothing in it would be a step too.
+local Undo = {}
+
+function Undo.handle()
+    if not Undo.open then
+        local ok, handle = pcall(function() return CreateUndo('MAson') end)
+        if ok then Undo.open = handle end
+    end
+    return Undo.open
+end
+
+function Undo.close()
+    local handle = Undo.open
+    Undo.open = nil
+    if handle then pcall(CloseUndo, handle) end
+end
+
+-- Deletes an object's child, by place. Remove, as Delete can't be undone even
+-- when it's given a handle.
+function Undo.remove(object, place)
+    local undo = Undo.handle()
+    if undo then object:Remove(place, undo) else object:Delete(place) end
+end
+
 -- Adds a child to an object. A time range is told what to add: left to
 -- itself it adds a SubTrack, whose events can't fire cues, and grandMA3
 -- crashes (LEARNINGS.md).
 local function acquire(object)
-    if className(object) == 'TimeRange' then return object:Acquire('CmdSubTrack') end
+    if className(object) == 'TimeRange' then return object:Acquire('CmdSubTrack', Undo.handle()) end
+    local ok, class = pcall(function() return object:GetChildClass() end)
+    if ok and class then return object:Acquire(class, Undo.handle()) end
     return object:Acquire()
 end
 
@@ -975,7 +1003,7 @@ local function createIn(pool, what, body)
     if childByNumber(pool, no) then
         error({ status = 400, message = 'There is already a ' .. what .. ' ' .. no }, 0)
     end
-    local ok, item = pcall(function() return pool:Create(no) end)
+    local ok, item = pcall(function() return pool:Create(no, pool:GetChildClass(), Undo.handle()) end)
     if not ok or not isHandle(item) then error({ status = 400, message = 'Could not add ' .. what .. ' ' .. no }, 0) end
     if body.name ~= nil then setOrRefuse(item, 'Name', body.name) end
     return item
@@ -1066,7 +1094,7 @@ function Cues.make(sequence, list)
         for _, new in ipairs(sorted) do
             while numbers[place] and numbers[place] < new.body.number do place = place + 1 end
             local cue
-            if numbers[place] then cue = sequence:Insert(place, 'Cue') else cue = sequence:Acquire('Cue') end
+            if numbers[place] then cue = sequence:Insert(place, 'Cue', Undo.handle()) else cue = sequence:Acquire('Cue', Undo.handle()) end
             if not isHandle(cue) then error({ status = 400, message = 'Could not add cue ' .. new.body.number }, 0) end
             added[#added + 1] = cue
             new.cue = cue
@@ -1089,7 +1117,7 @@ function Cues.make(sequence, list)
         end
     end)
     if not ok then
-        for place = #added, 1, -1 do pcall(function() sequence:Delete(added[place].index) end) end
+        for place = #added, 1, -1 do pcall(function() Undo.remove(sequence, added[place].index) end) end
         error(failure, 0)
     end
     local href, described = showHref(sequence), array()
@@ -1115,7 +1143,7 @@ function Cues.addSequence(body)
     if body.cues then
         local ok, failure = pcall(Cues.make, sequence, body.cues)
         if not ok then
-            pcall(function() pool:Delete(sequence.index) end)
+            pcall(function() Undo.remove(pool, sequence.index) end)
             error(failure, 0)
         end
     end
@@ -1760,7 +1788,7 @@ function Events.add(no, key, body)
         end
     end)
     if not ok then
-        for place = #added, 1, -1 do pcall(function() holder:Delete(before + place) end) end
+        for place = #added, 1, -1 do pcall(function() Undo.remove(holder, before + place) end) end
         error(failure, 0)
     end
     local target = prop(track, 'target')
@@ -1788,7 +1816,7 @@ function Events.clear(no, key)
     local entries = trackEvents(track)
     for place = #entries, 1, -1 do
         local object = entries[place].object
-        local ok, failure = pcall(function() object:Parent():Delete(object.index) end)
+        local ok, failure = pcall(function() Undo.remove(object:Parent(), object.index) end)
         if not ok then error({ status = 400, message = 'Could not delete event ' .. entries[place].id .. ': ' .. tostring(failure) }, 0) end
     end
     return { deleted = #entries }
@@ -1799,7 +1827,7 @@ function Events.delete(no, key, id)
     local entry = findEvent(track, id)
     local described = answerEvent(entry.object, track)
     local object = entry.object
-    local ok, failure = pcall(function() object:Parent():Delete(object.index) end)
+    local ok, failure = pcall(function() Undo.remove(object:Parent(), object.index) end)
     if not ok then error({ status = 400, message = 'Could not delete event ' .. id .. ': ' .. tostring(failure) }, 0) end
     return { deleted = described }
 end
@@ -2299,7 +2327,7 @@ local function createItem(section, body)
     if not ok or not isHandle(child) then bad('Could not add ' .. one(section.what):lower()) end
     local applied, failure = pcall(applyFields, child, section.itemFields, body, one(section.what))
     if not applied then
-        pcall(function() holder:Delete(placeOf(child)) end)
+        pcall(function() Undo.remove(holder, placeOf(child)) end)
         error(failure, 0)
     end
     return describeItem(child, section)
@@ -2314,7 +2342,7 @@ end
 local function deleteItem(section, no)
     local holder, child = findItem(section, no)
     local described = describeItem(child, section)
-    local ok, failure = pcall(function() holder:Delete(placeOf(child)) end)
+    local ok, failure = pcall(function() Undo.remove(holder, placeOf(child)) end)
     if not ok then bad('Could not delete ' .. section.what .. ' ' .. tostring(no) .. ': ' .. tostring(failure)) end
     return { deleted = described }
 end
@@ -2672,7 +2700,7 @@ local function deleteNodes(kind)
     if not isHandle(holder) then error({ status = 404, message = section.title .. ' has no nodes' }, 0) end
     local deleted = 0
     for i = childCount(holder), 1, -1 do
-        if pcall(function() holder:Delete(i) end) then deleted = deleted + 1 end
+        if pcall(function() Undo.remove(holder, i) end) then deleted = deleted + 1 end
     end
     return { deleted = deleted }
 end
@@ -3129,7 +3157,7 @@ local routes = {
         local object = showObject(rest)
         local parent = object:Parent()
         local path = nativeAddr(object)
-        local ok, failure = pcall(function() parent:Delete(object.index) end)
+        local ok, failure = pcall(function() Undo.remove(parent, object.index) end)
         if not ok then error({ status = 400, message = 'Could not delete ' .. tostring(path) .. ': ' .. tostring(failure) }, 0) end
         return { deleted = path }
     end },
@@ -3153,7 +3181,7 @@ local routes = {
         local object = resolve(query)
         local parent = object:Parent()
         local path = nativeAddr(object)
-        local ok, failure = pcall(function() parent:Delete(object.index) end)
+        local ok, failure = pcall(function() Undo.remove(parent, object.index) end)
         if not ok then error({ status = 400, message = 'Could not delete ' .. tostring(path) .. ': ' .. tostring(failure) }, 0) end
         return { deleted = path }
     end },
@@ -3227,6 +3255,7 @@ local function answer(method, target, body)
                     if captures[1] == path then captures = {} end
                     return route[4](query, decoded, table.unpack(captures))
                 end)
+                Undo.close()
                 if ok then return 200, result end
                 if type(result) == 'table' and result.status then
                     return result.status, { error = result.message }

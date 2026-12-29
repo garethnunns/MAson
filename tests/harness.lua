@@ -70,28 +70,34 @@ local function moment()
   end
   newCues = {}
 end
+-- Undo handles: what's added or removed with each, and whether it was closed.
+local undos = {}
+function CreateUndo(text) undos[#undos + 1] = { text = text, changes = 0 }; return undos[#undos] end
+function CloseUndo(undo) undo.closed = true; return true end
+local function undoable(undo) if undo then assert(not undo.closed, 'the undo is closed'); undo.changes = undo.changes + 1 end end
 -- A new child is numbered after the last, as grandMA3 numbers an OSC line
 -- or a remote, and takes the choices its list gives.
-function Object:Acquire(class)
+function Object:Acquire(class, undo)
+  undoable(undo)
   local kids = rawget(self, '_kids')
   local o = obj(class or rawget(self, '_childClass') or (rawget(self, '_class') == 'TimeRange' and 'SubTrack') or 'Child', { NAME = 'new', NO = #kids + 1 })
   rawset(o, '_choices', rawget(self, '_childChoices'))
   if class == 'Cue' then o._props.NO = -1; o._kids[1] = #newCues % 2 == 0 and {} or nil; newCues[#newCues + 1] = o end
   kids[#kids + 1] = o; rawset(o, '_parent', self); rawset(o, '_index', #kids); return o
 end
-function Object:Insert(place, class)
-  local kids, o = rawget(self, '_kids'), self:Acquire(class)
+function Object:Insert(place, class, undo)
+  local kids, o = rawget(self, '_kids'), self:Acquire(class, undo)
   table.insert(kids, place, table.remove(kids))
   for n, k in ipairs(kids) do rawset(k, '_index', n) end
   return o
 end
 -- A pool's new item goes in number order, and a sequence has its OffCue and
 -- CueZero from the start.
-function Object:Create(no)
+function Object:Create(no, _, undo)
   local kids, place = rawget(self, '_kids'), 1
   while kids[place] and kids[place].NO < no do place = place + 1 end
   local class = rawget(self, '_class'):gsub('s$', '')
-  local o = self:Insert(place, class)
+  local o = self:Insert(place, class, undo)
   o._props.NO = no; o._props.NAME = class .. ' ' .. no
   if class == 'Sequence' then
     for n, name in ipairs({ 'OffCue', 'CueZero' }) do
@@ -101,6 +107,11 @@ function Object:Create(no)
   end
   return o
 end
+function Object:GetChildClass()
+  local class = rawget(self, '_class')
+  return rawget(self, '_childClass') or ({ TimeRange = 'SubTrack', Sequences = 'Sequence', Timecodes = 'Timecode', Sequence = 'Cue' })[class] or 'Child'
+end
+function Object:Remove(i, undo) undoable(undo); self:Delete(i) end
 function Object:Delete(i)
   local kids = rawget(self, '_kids')
   table.remove(kids, i)
@@ -639,7 +650,7 @@ do
   check('and none of a refused list is added', #answered.cues == 5, json(answered))
   -- grandMA3 failing part way: what was added is taken out again.
   local real = Object.Insert
-  Object.Insert = function(self, place, class) if class == 'Cue' and place > 7 then return nil end; return real(self, place, class) end
+  Object.Insert = function(self, place, class, undo) if class == 'Cue' and place > 7 then return nil end; return real(self, place, class, undo) end
   code, answered = ask('POST', '/api/v1/sequences/20/cues', '{"cues": [{"number": 1.2}, {"number": 4}]}')
   Object.Insert = real
   check('a list that fails part way adds nothing', code == 400 and #select(2, ask('GET', '/api/v1/sequences/20')).cues == 5, json(answered))
@@ -667,6 +678,30 @@ do
   check('a track is emptied', code == 200 and answered.deleted == #listed.events and #select(2, ask('GET', events)).events == 0, json(answered))
   code, answered = ask('POST', events, '{"timeSeconds": 8, "cue": 1.5}')
   check('and filled again', code == 200 and answered.id == '1.1.1', json(answered))
+  -- Each request that adds or deletes is one Oops, closed however it ends.
+  local function steps(...)
+    local from = #undos
+    ask(...)
+    local changes = 0
+    for n = from + 1, #undos do
+      changes = changes + undos[n].changes
+      if not undos[n].closed then return 'left open' end
+    end
+    return (#undos - from) .. ' with ' .. changes
+  end
+  check('adding events is one undo', steps('POST', events, '{"events": [{"timeSeconds": 1}, {"timeSeconds": 2}]}') == '1 with 2')
+  check('emptying a track is one undo', steps('DELETE', events) == '1 with 3')
+  check('adding cues is one undo', steps('POST', '/api/v1/sequences/21/cues', '{"cues": [{"number": 1}, {"number": 2}]}') == '1 with 2')
+  check('reading is none', steps('GET', '/api/v1/sequences/21') == '0 with 0')
+  check('nor is a refused request', steps('POST', '/api/v1/sequences/21/cues', '{"number": 1}') == '0 with 0')
+  check('one that fails part way is closed', (function()
+    local acquire = Object.Acquire
+    local count = 0
+    Object.Acquire = function(self, class, undo) count = count + 1; if count > 1 then return nil end; return acquire(self, class, undo) end
+    local found = steps('POST', '/api/v1/sequences/21/cues', '{"cues": [{"number": 3}, {"number": 4}]}')
+    Object.Acquire = acquire
+    return found
+  end)() == '1 with 2')
   for _, path in ipairs({ 'Sequences/21', 'Sequences/20', 'Timecodes/20' }) do
     check('deleted again: ' .. path, ask('DELETE', '/api/v1/show/DataPool/' .. path) == 200)
   end

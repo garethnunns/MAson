@@ -74,6 +74,7 @@ Seen on grandMA3 onPC 2.5.1 unless it says otherwise; every route answered the s
 - `TCSlot` is `-1` for grandMA3's own clock (a new one's default) and `0` for the selected slot, where `Go+` alone doesn't move it.
 - `Set('OffsetTCSlot', '3600')`, `TCSlot`, `Duration` and `FrameReadout` (`25 fps`, `Seconds`) set a timecode's. There's no 29.97: anything but 24, 25, 30, 60 and Seconds is ignored without an error. An event's time is kept to a millionth of a second.
 - Adding 500 events with their cues in one request takes about 0.5 s, and a sequence with 200 cues 0.25 s (onPC 2.5.1.1 on an M1 Max).
+- Oops passes over what Lua adds or deletes, and undoes whatever came before it, unless it's given a handle: `CreateUndo('MAson')`, passed as the last argument of `Acquire(class, undo)`, `Create(no, class, undo)`, `Insert(place, class, undo)` and `Remove(place, undo)`, then `CloseUndo(undo)`. All of it is then one Oops, whatever was set on the new objects included, and a yield in between is fine. `Delete(place, undo)` isn't undone even so: use `Remove`. `Set` takes no handle, and isn't undone. Seen on 2.5.1.1.
 - What grandMA3 adds itself can't be used straight away: in the same request `Children()` has it as `<invalid>`, with `IsObjectValid()` false and no methods. By the next request it's there.
 - `SelectedTimecode()` is the timecode selected by the user running the plugin.
 - With a timecode's `FrameReadout` `<Seconds>` (2.3.2's default for a new one), its `Cursor` reads in seconds and hundredths, with no frames: `12.50`, `1m02.50`.
