@@ -2969,6 +2969,380 @@ local function deleteShow(name, query)
     return { deleted = showName(name) }
 end
 
+-- Layouts --------------------------------------------------------------------
+--
+-- A layout's elements, each with its place and size, what it's for (its
+-- target) and what of it is shown. An element's number is its place in the
+-- layout, so those after one that's deleted move down. grandMA3 keeps places
+-- and sizes as whole numbers within the canvas, and turns a colour it can't
+-- read white, so those are checked here first. More kinds of field:
+--   whole   a whole number, from and to the two after it: read as shown, as
+--           grandMA3 answers -21 as 65515 otherwise
+--   shown   true or false (Visible and Hidden)
+--   colour  hex, #RRGGBB or #RRGGBBAA
+--   choice  one of grandMA3's own words, which it may swap for its default
+--           if it doesn't know it
+
+local ELEMENT_FIELDS = {
+    { 'x', 'PosX', 'whole', -7000, 7000 },
+    { 'y', 'PosY', 'whole', -7000, 7000 },
+    { 'width', 'Width', 'whole', 1, 14000 },
+    { 'height', 'Height', 'whole', 1, 14000 },
+    { 'action', 'Action', 'choice' },
+    { 'customText', 'CustomTextText', 'text' },
+    { 'customTextColor', 'CustomTextColor', 'colour' },
+    { 'customTextSize', 'CustomTextSize', 'choice' },
+    { 'customTextAlignmentH', 'CustomTextAlignmentH', 'choice' },
+    { 'customTextAlignmentV', 'CustomTextAlignmentV', 'choice' },
+    { 'borderSize', 'BorderSize', 'whole', 0, 20 },
+    { 'borderColor', 'BorderColor', 'colour' },
+    { 'note', 'Note', 'text' },
+}
+
+local ELEMENT_VISIBILITY = {
+    { 'element', 'VisibilityElement', 'shown' },
+    { 'objectName', 'VisibilityObjectName', 'shown' },
+    { 'id', 'VisibilityID', 'shown' },
+    { 'cid', 'VisibilityCID', 'shown' },
+    { 'value', 'VisibilityValue', 'shown' },
+    { 'bar', 'VisibilityBar', 'shown' },
+    { 'indicatorBar', 'VisibilityIndicatorBar', 'shown' },
+    { 'icon', 'VisibilityIcon', 'shown' },
+    { 'border', 'VisibilityBorder', 'shown' },
+}
+
+local LAYOUT_FIELDS = {
+    { 'width', 'DimensionW', 'whole', 1, 14000 },
+    { 'height', 'DimensionH', 'whole', 1, 14000 },
+    { 'canvasAppearance', 'CanvasAppearance', 'object' },
+    { 'note', 'Note', 'text' },
+}
+
+-- An element with no size sent is this big, rather than grandMA3's 1 by 1.
+local ELEMENT_SIZE = 100
+
+-- A layout of pixels can hold thousands: `limit` and `offset` page through.
+local ELEMENT_LIMIT = 500
+
+local function layoutValue(object, field)
+    local property, kind = field[2], field[3]
+    if kind == 'whole' then return tonumber(displayProp(object, property)) end
+    if kind == 'shown' then return displayProp(object, property) == 'Visible' end
+    if kind == 'colour' then return hexColour(displayProp(object, property)) end
+    return fieldValue(object, field)
+end
+
+local function readLayoutFields(object, fields)
+    local out = {}
+    for _, field in ipairs(fields) do out[field[1]] = layoutValue(object, field) end
+    return out
+end
+
+-- Turns a value sent into the one to set, or says what's wrong with it.
+local function layoutCheck(field, value)
+    local name, kind = field[1], field[3]
+    if kind == 'whole' then
+        if type(value) ~= 'number' or value ~= value or value < field[4] or value > field[5] then
+            bad(string.format('%s is a number from %d to %d', name, field[4], field[5]))
+        end
+        return math.floor(value + 0.5)
+    elseif kind == 'shown' then
+        if type(value) ~= 'boolean' then bad(name .. ' is true or false') end
+    elseif kind == 'colour' then
+        local hex = type(value) == 'string' and value:match('^#(%x+)$')
+        if not hex or (#hex ~= 6 and #hex ~= 8) then bad(name .. ' is a colour as hex, such as #FF8000 or #FF8000FF') end
+        return (#hex == 6 and hex .. 'FF' or hex):upper()
+    elseif kind == 'text' or kind == 'choice' then
+        if type(value) ~= 'string' and type(value) ~= 'number' then bad(name .. ' is text') end
+        return tostring(value)
+    end
+    return value
+end
+
+-- Sets a field and reads it back. One grandMA3 took as something else is put
+-- back as it was, and refused.
+local function layoutSet(object, field, value)
+    local name, property, kind = field[1], field[2], field[3]
+    if kind == 'text' or kind == 'object' then return setField(object, field, value) end
+    local sent = kind == 'shown' and (value and 'Visible' or 'Hidden') or tostring(value)
+    local before = displayProp(object, property)
+    local ok, failure = pcall(function() object:Set(property, sent) end)
+    if not ok then bad('Could not set ' .. name .. ': ' .. tostring(failure)) end
+    local after = layoutValue(object, field)
+    if kind == 'colour' then value = '#' .. value end
+    if after == value or (kind == 'choice' and same(value, after or (name == 'action' and 'None' or ''))) then return end
+    if kind == 'choice' and value == '' then return end
+    pcall(function() object:Set(property, before) end)
+    bad('grandMA3 didn\'t take ' .. tostring(value) .. ' for ' .. name .. ': it is still ' .. tostring(layoutValue(object, field)))
+end
+
+-- One object by its command-line address, or nil for "", which is none.
+local function layoutObject(name, value, class)
+    local example = class and (class .. ' 7') or 'Sequence 7'
+    if type(value) ~= 'string' then bad(name .. ' is a command-line address, such as "' .. example .. '", or "" for none') end
+    if value == '' then return nil end
+    local ok, list = pcall(ObjectList, value)
+    local object = ok and type(list) == 'table' and list[1] or nil
+    if not isHandle(object) then bad('Nothing at ' .. value .. ' for ' .. name) end
+    if #list > 1 then bad(name .. ' is one object, and ' .. value .. ' is ' .. #list) end
+    if class and className(object) ~= class then bad(name .. ' is an ' .. class:lower() .. ', such as "' .. example .. '"') end
+    return object
+end
+
+-- Checks what's sent for an object and answers what to do with it, so that
+-- nothing is changed if any of it is wrong.
+local function layoutChange(body, fields, what, also)
+    if type(body) ~= 'table' or getmetatable(body) == ARRAY then bad('Send an object of the fields to change') end
+    local known, change = {}, { fields = {}, body = body }
+    for _, field in ipairs(fields) do
+        known[field[1]] = true
+        if body[field[1]] ~= nil then change.fields[#change.fields + 1] = { field, layoutCheck(field, body[field[1]]) } end
+    end
+    for key in pairs(body) do
+        if not known[key] and not also[key] then bad(what .. ' has no ' .. tostring(key) .. ' to change') end
+    end
+    return change
+end
+
+local function elementChange(body)
+    local change = layoutChange(body, ELEMENT_FIELDS, 'An element', { no = true, target = true, appearance = true, visibility = true })
+    if body.target ~= nil then change.target = layoutObject('target', body.target) end
+    if body.appearance ~= nil then change.appearance = layoutObject('appearance', body.appearance, 'Appearance') end
+    if body.visibility ~= nil then
+        for _, set in ipairs(layoutChange(body.visibility, ELEMENT_VISIBILITY, 'visibility', {}).fields) do change.fields[#change.fields + 1] = set end
+    end
+    return change
+end
+
+-- An element's own appearance, or nil when it has its target's: grandMA3
+-- shows that as <its name>, and its own as Appearance 7 'Red'.
+local function elementAppearance(element)
+    local no = tonumber((displayProp(element, 'Appearance') or ''):match('^Appearance (%d+)'))
+    local appearance = no and childByNumber(ShowData().Appearances, no)
+    return no and { no = no, name = appearance and trim(cleanName(prop(appearance, 'name'))) or nil } or nil
+end
+
+-- The target goes first: changing it puts the action back to its default,
+-- and an element without one has nothing to show. An appearance set from Lua
+-- is ignored, so it's assigned, with nothing from the request in the command.
+local function applyElement(element, change)
+    local body = change.body
+    Undo.keep(element)
+    if body.target ~= nil then
+        local ok, failure = pcall(function() element.Object = change.target end)
+        if not ok or isHandle(native(element, 'Object')) ~= (change.target ~= nil) then
+            bad('grandMA3 didn\'t take ' .. body.target .. ' for target' .. (ok and '' or (': ' .. tostring(failure))))
+        end
+    end
+    if body.appearance ~= nil then
+        if change.appearance then
+            local no = poolNo(change.appearance)
+            pcall(function() Cmd(string.format('Assign Appearance %d At %s', no, commandAddress(element)), Undo.handle()) end)
+        else
+            pcall(function() element:Set('Appearance', '<Default>') end)
+        end
+        local now = elementAppearance(element)
+        if (now and now.no) ~= (change.appearance and poolNo(change.appearance) or nil) then
+            bad('grandMA3 didn\'t take ' .. (body.appearance == '' and 'no appearance' or body.appearance) .. ' for appearance')
+        end
+    end
+    -- How far right and up it goes depends on its size, and how big it can be
+    -- on where it is: the size is set first, then again once it has moved.
+    for _, set in ipairs(change.fields) do
+        if set[1][1] == 'width' or set[1][1] == 'height' then
+            pcall(function() element:Set(set[1][2], tostring(set[2])) end)
+        end
+    end
+    for _, set in ipairs(change.fields) do layoutSet(element, set[1], set[2]) end
+end
+
+local function describeElement(element, layoutHref)
+    local item = readLayoutFields(element, ELEMENT_FIELDS)
+    local target = native(element, 'Object')
+    item.no = poolNo(element)
+    item.href = layoutHref .. '/' .. tostring(item.no)
+    if isHandle(target) then
+        item.target = ref(target)
+        item.target.address = commandAddress(target)
+    end
+    item.appearance = elementAppearance(element)
+    item.visibility = readLayoutFields(element, ELEMENT_VISIBILITY)
+    return item
+end
+
+-- What a list of changed or new elements answers with: writing out all of
+-- each would take longer than changing them.
+local function elementPlace(element, layoutHref)
+    local no = poolNo(element)
+    local item = { no = no, href = layoutHref .. '/' .. tostring(no) }
+    for place = 1, 4 do item[ELEMENT_FIELDS[place][1]] = layoutValue(element, ELEMENT_FIELDS[place]) end
+    return item
+end
+
+local function findLayout(no) return findIn(DataPool().Layouts, no, 'layout') end
+
+local function findElement(no, elementNo)
+    local layout = findLayout(no)
+    return findIn(layout, elementNo, 'element'), layout
+end
+
+-- A layout's own fields, without its elements.
+local function layoutItem(layout, href)
+    local item = poolItem(layout, href)
+    item.elementCount = childCount(layout)
+    for name, value in pairs(readLayoutFields(layout, LAYOUT_FIELDS)) do item[name] = value end
+    return item
+end
+
+local function layouts()
+    local pool = DataPool().Layouts
+    local list, href = array(), showHref(pool)
+    for _, layout in ipairs(children(pool)) do list[#list + 1] = layoutItem(layout, href) end
+    return { layouts = list }
+end
+
+local function layout(no, query)
+    local object = findLayout(no)
+    local item, elements = layoutItem(object), children(object)
+    local offset = math.max(0, math.floor(tonumber(query.offset) or 0))
+    local limit = math.max(0, math.floor(tonumber(query.limit) or ELEMENT_LIMIT))
+    item.offset, item.elements = offset, array()
+    for i = offset + 1, math.min(#elements, offset + limit) do
+        item.elements[#item.elements + 1] = describeElement(elements[i], item.href)
+    end
+    return item
+end
+
+local function layoutElement(no, elementNo)
+    local element, holder = findElement(no, elementNo)
+    return describeElement(element, showHref(holder))
+end
+
+local function checkLayout(body)
+    if body.name ~= nil and type(body.name) ~= 'string' then bad('name is text') end
+    if body.canvasAppearance ~= nil then layoutObject('canvasAppearance', body.canvasAppearance, 'Appearance') end
+end
+
+local function updateLayout(no, body)
+    local object = findLayout(no)
+    local change = layoutChange(body, LAYOUT_FIELDS, 'A layout', { name = true })
+    checkLayout(body)
+    Undo.keep(object)
+    if body.name ~= nil then setOrRefuse(object, 'Name', body.name) end
+    for _, set in ipairs(change.fields) do layoutSet(object, set[1], set[2]) end
+    return layoutItem(object)
+end
+
+local function updateElement(no, elementNo, body)
+    local element, holder = findElement(no, elementNo)
+    local change = elementChange(body)
+    if body.no ~= nil and body.no ~= poolNo(element) then bad('An element\'s no can\'t be changed') end
+    applyElement(element, change)
+    return describeElement(element, showHref(holder))
+end
+
+-- Changes several, each by its `no`. All are checked before any is changed.
+local function updateElements(no, body)
+    local object = findLayout(no)
+    local list, changes, seen = body and body.elements, {}, {}
+    local byNo = {}
+    for _, element in ipairs(children(object)) do byNo[poolNo(element)] = element end
+    checkEach(list, 'Element', function(item)
+        if type(item.no) ~= 'number' then bad('no is needed') end
+        if not byNo[item.no] then error({ status = 404, message = 'No element ' .. string.format('%g', item.no) }, 0) end
+        if seen[item.no] then bad('element ' .. string.format('%g', item.no) .. ' is there twice') end
+        seen[item.no] = true
+        changes[#changes + 1] = { byNo[item.no], elementChange(item) }
+    end)
+    local described, href = array(), showHref(object)
+    for place, change in ipairs(changes) do
+        applyElement(change[1], change[2])
+        described[place] = elementPlace(change[1], href)
+    end
+    return { elements = described }
+end
+
+-- Checks a new element, or each of a list, and answers what to do with them.
+local function checkNewElements(body)
+    local changes = {}
+    local function check(item)
+        if item.no ~= nil then bad('no is given by grandMA3: a new element goes last') end
+        local change = elementChange(item)
+        for _, field in ipairs(ELEMENT_FIELDS) do
+            if (field[1] == 'width' or field[1] == 'height') and item[field[1]] == nil then
+                change.fields[#change.fields + 1] = { field, ELEMENT_SIZE }
+            end
+        end
+        changes[#changes + 1] = change
+    end
+    if body.elements then checkEach(body.elements, 'Element', check) else check(body) end
+    return changes
+end
+
+-- Adds elements that have been checked: all of them, or none.
+local function makeElements(object, changes)
+    local before, added = childCount(object), {}
+    local ok, failure = pcall(function()
+        for place, change in ipairs(changes) do
+            local made, element = pcall(acquire, object)
+            if not made or not isHandle(element) then bad('Could not add an element') end
+            added[place] = element
+            applyElement(element, change)
+        end
+    end)
+    if not ok then
+        for place = #added, 1, -1 do pcall(function() Undo.remove(object, before + place) end) end
+        error(failure, 0)
+    end
+    return added
+end
+
+local function elementPlaces(object, elements)
+    local places, href = array(), showHref(object)
+    for place, element in ipairs(elements) do places[place] = elementPlace(element, href) end
+    return places
+end
+
+-- Adds one, or a list as `elements`.
+local function addElements(no, body)
+    local object = findLayout(no)
+    body = body or {}
+    local added = makeElements(object, checkNewElements(body))
+    if not body.elements then return describeElement(added[1], showHref(object)) end
+    return { elements = elementPlaces(object, added) }
+end
+
+-- A new layout, with its elements if they're sent: as the body says, or not
+-- made at all.
+local function addLayout(body)
+    body = body or {}
+    local change = layoutChange(body, LAYOUT_FIELDS, 'A layout', { no = true, name = true, elements = true })
+    checkLayout(body)
+    local changes = body.elements ~= nil and checkNewElements(body) or {}
+    local pool = DataPool().Layouts
+    local object = createIn(pool, 'layout', body)
+    local ok, answer = pcall(function()
+        for _, set in ipairs(change.fields) do layoutSet(object, set[1], set[2]) end
+        local added = makeElements(object, changes)
+        local item = layoutItem(object)
+        if body.elements ~= nil then item.elements = elementPlaces(object, added) end
+        return item
+    end)
+    if not ok then
+        pcall(function() Undo.remove(pool, placeOf(object)) end)
+        error(answer, 0)
+    end
+    return answer
+end
+
+local function deleteElement(no, elementNo)
+    local element, holder = findElement(no, elementNo)
+    local described = describeElement(element, showHref(holder))
+    local ok, failure = pcall(function() Undo.remove(holder, placeOf(element)) end)
+    if not ok then bad('Could not delete element ' .. elementNo .. ': ' .. tostring(failure)) end
+    return { deleted = described }
+end
+
     Menus.describeSection = describeSection
     Menus.updateSection = updateSection
     Menus.createItem = createItem
@@ -2991,6 +3365,15 @@ end
     Menus.newShow = newShow
     Menus.loadShow = loadShow
     Menus.deleteShow = deleteShow
+    Menus.layouts = layouts
+    Menus.layout = layout
+    Menus.layoutElement = layoutElement
+    Menus.updateLayout = updateLayout
+    Menus.updateElement = updateElement
+    Menus.updateElements = updateElements
+    Menus.addElements = addElements
+    Menus.addLayout = addLayout
+    Menus.deleteElement = deleteElement
 end)()
 
 -- The last requests answered, newest first, for GET /log; and, with
@@ -3116,6 +3499,15 @@ local routes = {
     { 'GET', '^/api/v1/macros/(%d+)$', 'read', function(_, _, no) return macro(no) end },
     { 'GET', '^/api/v1/groups$', 'read', function() return groups() end },
     { 'GET', '^/api/v1/groups/(%d+)$', 'read', function(query, _, no) return group(no, query) end },
+    { 'GET', '^/api/v1/layouts$', 'read', function() return Menus.layouts() end },
+    { 'POST', '^/api/v1/layouts$', 'create', function(_, body) return Menus.addLayout(body) end },
+    { 'GET', '^/api/v1/layouts/(%d+)$', 'read', function(query, _, no) return Menus.layout(no, query) end },
+    { 'PATCH', '^/api/v1/layouts/(%d+)$', 'update', function(_, body, no) return Menus.updateLayout(no, body) end },
+    { 'PATCH', '^/api/v1/layouts/(%d+)/elements$', 'update', function(_, body, no) return Menus.updateElements(no, body) end },
+    { 'POST', '^/api/v1/layouts/(%d+)/elements$', 'create', function(_, body, no) return Menus.addElements(no, body) end },
+    { 'GET', '^/api/v1/layouts/(%d+)/elements/(%d+)$', 'read', function(_, _, no, element) return Menus.layoutElement(no, element) end },
+    { 'PATCH', '^/api/v1/layouts/(%d+)/elements/(%d+)$', 'update', function(_, body, no, element) return Menus.updateElement(no, element, body) end },
+    { 'DELETE', '^/api/v1/layouts/(%d+)/elements/(%d+)$', 'delete', function(_, _, no, element) return Menus.deleteElement(no, element) end },
     { 'GET', '^/api/v1/presets$', 'read', function() return presetPools() end },
     { 'GET', '^/api/v1/presets/([^/]+)$', 'read', function(_, _, which) return presets(urlDecode(which)) end },
     { 'GET', '^/api/v1/pages$', 'read', function() return pages() end },

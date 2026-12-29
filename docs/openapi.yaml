@@ -51,6 +51,12 @@ tags:
     description: Timecode shows, their tracks and events.
   - name: Pools
     description: Appearances, macros, groups, presets and timers.
+  - name: Layouts
+    description: >-
+      Layouts and their elements: where each is, how big, what it's for and what of it is shown.
+      An element's `x`, `y` is its bottom left corner and `y` goes up, where a web page's goes down.
+      Its `no` is its place in the layout, so deleting one moves those after it down.
+      A request that changes or adds several is one Oops.
   - name: Media
     description: >-
       Images, gobos, symbols, videos, sounds and meshes: what each file is and where it came from.
@@ -949,6 +955,242 @@ paths:
                     description: 'All timers, in pool order.'
                     items: { $ref: '#/components/schemas/Timer' }
 
+  /layouts:
+    get:
+      tags: [Layouts]
+      operationId: listLayouts
+      summary: All layouts
+      responses:
+        '200':
+          description: The layouts
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  layouts:
+                    type: array
+                    description: 'All layouts, in pool order, without their elements.'
+                    items: { $ref: '#/components/schemas/LayoutSummary' }
+    post:
+      tags: [Layouts]
+      operationId: addLayout
+      summary: Add a layout, with its elements
+      description: 'Needs creating allowed. It goes after the last one unless `no` is sent. With `elements` they''re added with it, as [`POST /layouts/{no}/elements`](#/layouts/addlayoutelements) adds them. If any of it is wrong, nothing is made. It''s all one Oops.'
+      requestBody:
+        required: true
+        description: The layout to add.
+        content:
+          application/json:
+            schema:
+              allOf:
+                - type: object
+                  properties:
+                    no: { type: integer, minimum: 1, description: 'Its number, which has to be free.', example: 5 }
+                    elements:
+                      type: array
+                      minItems: 1
+                      description: 'Its elements, in order.'
+                      items: { $ref: '#/components/schemas/LayoutElementChange' }
+                - $ref: '#/components/schemas/LayoutChange'
+            example: { no: 5, name: Stage plan, width: 1920, height: 1080, elements: [{ target: Fixture 101, x: 0, y: 0 }, { target: Fixture 102, x: 120, y: 0 }] }
+      responses:
+        '200':
+          description: The new layout, and where each of its elements is if they were sent
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/LayoutSummary'
+                  - $ref: '#/components/schemas/LayoutPlaces'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/NotAllowed' }
+  /layouts/{no}:
+    get:
+      tags: [Layouts]
+      operationId: getLayout
+      summary: Single layout, with its elements
+      description: 'A layout of pixels can hold thousands of elements, so they come a page at a time, 500 unless `limit` says otherwise.'
+      parameters:
+        - $ref: '#/components/parameters/no'
+        - name: limit
+          in: query
+          description: The most elements listed.
+          schema: { type: integer, minimum: 0, default: 500 }
+        - name: offset
+          in: query
+          description: How many to skip first.
+          schema: { type: integer, minimum: 0, default: 0 }
+      responses:
+        '200':
+          description: The layout
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Layout' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Layouts]
+      operationId: updateLayout
+      summary: Change a layout's name, size, canvas or note
+      description: Needs updating allowed. Only what's given changes. Its elements are changed with [`PATCH /layouts/{no}/elements`](#/layouts/updatelayoutelements).
+      parameters:
+        - $ref: '#/components/parameters/no'
+      requestBody:
+        required: true
+        description: What to set on the layout.
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LayoutChange' }
+            example: { name: Stage plan, width: 1920, height: 1080 }
+      responses:
+        '200':
+          description: The layout as it is now, without its elements
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LayoutSummary' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/NotAllowed' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /layouts/{no}/elements:
+    patch:
+      tags: [Layouts]
+      operationId: updateLayoutElements
+      summary: Change several elements at once
+      description: 'Needs updating allowed. Each is found by its `no`, and only what''s given changes. The list is checked before anything is changed. If grandMA3 itself then won''t take something, it''s a 400 and those before it have changed: an Oops puts them back.'
+      parameters:
+        - $ref: '#/components/parameters/no'
+      requestBody:
+        required: true
+        description: The elements to change.
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [elements]
+              properties:
+                elements:
+                  type: array
+                  minItems: 1
+                  description: 'The elements to change, each with its `no`.'
+                  items:
+                    allOf:
+                      - type: object
+                        required: [no]
+                        properties:
+                          no: { type: integer, description: 'Which element to change.', example: 1 }
+                      - $ref: '#/components/schemas/LayoutElementChange'
+            example: { elements: [{ no: 1, x: 100, y: 50 }, { no: 2, x: 220, y: 50 }] }
+      responses:
+        '200':
+          description: Where each one is now, in the order they were sent
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LayoutPlaces' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/NotAllowed' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    post:
+      tags: [Layouts]
+      operationId: addLayoutElements
+      summary: Add an element, or a list of them
+      description: 'Needs creating allowed. A new element goes last, at 0, 0 and 100 by 100 unless it says otherwise. Several are sent as `elements`, and are all added, or none if any is wrong.'
+      parameters:
+        - $ref: '#/components/parameters/no'
+      requestBody:
+        required: true
+        description: The element to add, or a list of them.
+        content:
+          application/json:
+            schema:
+              anyOf:
+                - $ref: '#/components/schemas/LayoutElementChange'
+                - type: object
+                  required: [elements]
+                  description: 'Several elements.'
+                  properties:
+                    elements:
+                      type: array
+                      minItems: 1
+                      description: 'The elements to add.'
+                      items: { $ref: '#/components/schemas/LayoutElementChange' }
+            examples:
+              element:
+                summary: An element for a sequence
+                value: { target: Sequence 7, x: 0, y: 0, action: Toggle }
+              several:
+                summary: Several elements
+                value: { elements: [{ target: Fixture 101, x: 0, y: 0 }, { target: Fixture 102, x: 120, y: 0 }] }
+      responses:
+        '200':
+          description: The new element, or for a list where each one is, in the order they were sent
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - $ref: '#/components/schemas/LayoutElement'
+                  - $ref: '#/components/schemas/LayoutPlaces'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/NotAllowed' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /layouts/{no}/elements/{element}:
+    get:
+      tags: [Layouts]
+      operationId: getLayoutElement
+      summary: Single element
+      parameters:
+        - $ref: '#/components/parameters/no'
+        - $ref: '#/components/parameters/element'
+      responses:
+        '200':
+          description: The element
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LayoutElement' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Layouts]
+      operationId: updateLayoutElement
+      summary: Change an element
+      description: 'Needs updating allowed. Only what''s given changes. A new `target` puts its `action` back to the default, unless that''s sent too.'
+      parameters:
+        - $ref: '#/components/parameters/no'
+        - $ref: '#/components/parameters/element'
+      requestBody:
+        required: true
+        description: What to set on the element.
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LayoutElementChange' }
+            example: { x: 250, y: 100, customText: Blinders, borderColor: '#FF8000' }
+      responses:
+        '200':
+          description: The element as it is now
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LayoutElement' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/NotAllowed' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [Layouts]
+      operationId: deleteLayoutElement
+      summary: Delete an element
+      description: Needs deleting allowed. The numbers of the elements after it move down one.
+      parameters:
+        - $ref: '#/components/parameters/no'
+        - $ref: '#/components/parameters/element'
+      responses:
+        '200':
+          description: What was deleted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deleted: { $ref: '#/components/schemas/LayoutElement' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/NotAllowed' }
+        '404': { $ref: '#/components/responses/NotFound' }
   /sequences/{no}/go:
     post:
       tags: [Control]
@@ -2687,6 +2929,13 @@ components:
       description: 'Its pool number, as grandMA3 shows it in the pool: not its place in the list.'
       schema: { type: integer }
       example: 7
+    element:
+      name: element
+      in: path
+      required: true
+      description: 'The element''s `no`: its place in the layout, from 1.'
+      schema: { type: integer }
+      example: 3
     depth:
       name: depth
       in: query
@@ -3295,6 +3544,114 @@ components:
           type: string
           description: 'Its note, left out if it has none.'
           example: Opener
+
+    LayoutSummary:
+      description: 'A layout, without its elements.'
+      allOf:
+        - $ref: '#/components/schemas/PoolItem'
+        - type: object
+          properties:
+            elementCount: { type: integer, description: 'How many elements it has in all.', example: 26 }
+            width: { type: integer, description: 'How wide its canvas is.', example: 1920 }
+            height: { type: integer, description: 'How high its canvas is.', example: 1080 }
+            canvasAppearance: { $ref: '#/components/schemas/Target' }
+    Layout:
+      description: 'A layout and its elements.'
+      allOf:
+        - $ref: '#/components/schemas/LayoutSummary'
+        - type: object
+          properties:
+            offset: { type: integer, description: 'How many elements were skipped.', example: 0 }
+            elements:
+              type: array
+              description: 'Its elements in order, up to `limit` of them.'
+              items: { $ref: '#/components/schemas/LayoutElement' }
+    LayoutChange:
+      type: object
+      description: 'What to set on a layout.'
+      properties:
+        name: { type: string, description: 'Its name.', example: Stage plan }
+        width: { type: integer, minimum: 1, maximum: 14000, description: 'How wide its canvas is.', example: 1920 }
+        height: { type: integer, minimum: 1, maximum: 14000, description: 'How high its canvas is.', example: 1080 }
+        canvasAppearance: { type: string, description: 'The appearance behind its elements, by its command-line address, or an empty string for none.', example: Appearance 12 }
+        note: { type: string, description: 'Its note.', example: Front of house view }
+    LayoutElement:
+      type: object
+      description: 'An element of a layout.'
+      properties:
+        no: { type: integer, description: 'Its number: its place in the layout, from 1.', example: 3 }
+        href: { $ref: '#/components/schemas/Href' }
+        x: { type: integer, minimum: -7000, maximum: 7000, description: 'Where its left edge is. It stays on the canvas, so the most is 7000 less its width.', example: 250 }
+        y: { type: integer, minimum: -7000, maximum: 7000, description: 'Where its bottom edge is, going up. The most is 7000 less its height.', example: 100 }
+        width: { type: integer, minimum: 1, maximum: 14000, description: 'How wide it is.', example: 100 }
+        height: { type: integer, minimum: 1, maximum: 14000, description: 'How high it is.', example: 100 }
+        target:
+          description: 'What it''s for, left out if nothing. Its `address` is what to send to set it.'
+          allOf:
+            - $ref: '#/components/schemas/Target'
+            - type: object
+              properties:
+                href: { $ref: '#/components/schemas/Href' }
+        appearance: { $ref: '#/components/schemas/AppearanceLink' }
+        action: { type: string, description: 'What touching it does, as grandMA3 names it. `<Layout: Go+>` is the default for its target, `None` is nothing.', example: Toggle }
+        customText: { type: string, description: 'Its custom text, left out if it has none.', example: Blinders }
+        customTextColor: { type: string, description: 'The custom text''s colour, as `#RRGGBBAA`. The last two, how opaque it is, can be left off when sent.', example: '#FFFFFFFF' }
+        customTextSize: { type: string, description: 'The custom text''s size: `Default`, or a number.', example: '24' }
+        customTextAlignmentH: { type: string, description: 'Where the custom text is across it: `Left`, `Center` or `Right`.', example: Center }
+        customTextAlignmentV: { type: string, description: 'Where the custom text is up it, as grandMA3 names it, such as `Above`, `Center` or `Bottom`.', example: Above }
+        borderSize: { type: integer, minimum: 0, maximum: 20, description: 'How thick its border is.', example: 2 }
+        borderColor: { type: string, description: 'Its border''s colour, as `#RRGGBBAA`. The last two can be left off when sent.', example: '#FF8000FF' }
+        visibility: { $ref: '#/components/schemas/LayoutVisibility' }
+        note: { type: string, description: 'Its note, left out if it has none.', example: Upstage }
+    LayoutElementChange:
+      type: object
+      description: 'What to set on an element.'
+      properties:
+        x: { type: integer, minimum: -7000, maximum: 7000, description: 'Where its left edge is. It stays on the canvas, so the most is 7000 less its width.', example: 250 }
+        y: { type: integer, minimum: -7000, maximum: 7000, description: 'Where its bottom edge is, going up. The most is 7000 less its height.', example: 100 }
+        width: { type: integer, minimum: 1, maximum: 14000, description: 'How wide it is.', example: 100 }
+        height: { type: integer, minimum: 1, maximum: 14000, description: 'How high it is.', example: 100 }
+        target: { type: string, description: 'What it''s for, by its command-line address, or an empty string for nothing.', example: Sequence 7 }
+        appearance: { type: string, description: 'Its own appearance, by its command-line address, or an empty string to look as its target does.', example: Appearance 12 }
+        action: { type: string, description: 'What touching it does, as grandMA3 names it. `<Layout: Go+>` is the default for its target, `None` is nothing.', example: Toggle }
+        customText: { type: string, description: 'Its custom text, left out if it has none.', example: Blinders }
+        customTextColor: { type: string, description: 'The custom text''s colour, as `#RRGGBBAA`. The last two, how opaque it is, can be left off when sent.', example: '#FFFFFFFF' }
+        customTextSize: { type: string, description: 'The custom text''s size: `Default`, or a number.', example: '24' }
+        customTextAlignmentH: { type: string, description: 'Where the custom text is across it: `Left`, `Center` or `Right`.', example: Center }
+        customTextAlignmentV: { type: string, description: 'Where the custom text is up it, as grandMA3 names it, such as `Above`, `Center` or `Bottom`.', example: Above }
+        borderSize: { type: integer, minimum: 0, maximum: 20, description: 'How thick its border is.', example: 2 }
+        borderColor: { type: string, description: 'Its border''s colour, as `#RRGGBBAA`. The last two can be left off when sent.', example: '#FF8000FF' }
+        visibility: { $ref: '#/components/schemas/LayoutVisibility' }
+        note: { type: string, description: 'Its note, left out if it has none.', example: Upstage }
+    LayoutVisibility:
+      type: object
+      description: 'What of an element is shown. Most of it needs a target: without one grandMA3 keeps it hidden, and turning it on is a 400.'
+      properties:
+        element: { type: boolean, description: 'The element itself.', example: true }
+        objectName: { type: boolean, description: 'Its target''s name.', example: true }
+        id: { type: boolean, description: 'Its target''s ID or number.', example: false }
+        cid: { type: boolean, description: 'Its fixture''s CID.', example: false }
+        value: { type: boolean, description: 'Its target''s value.', example: true }
+        bar: { type: boolean, description: 'The bar.', example: false }
+        indicatorBar: { type: boolean, description: 'The indicator bar.', example: false }
+        icon: { type: boolean, description: 'The icon.', example: false }
+        border: { type: boolean, description: 'The border.', example: true }
+    LayoutPlaces:
+      type: object
+      description: 'Where elements are, once a list of them was changed or added.'
+      properties:
+        elements:
+          type: array
+          description: 'The elements, in the order they were sent.'
+          items:
+            type: object
+            properties:
+              no: { type: integer, description: 'Its number.', example: 3 }
+              href: { $ref: '#/components/schemas/Href' }
+              x: { type: integer, minimum: -7000, maximum: 7000, description: 'Where its left edge is. It stays on the canvas, so the most is 7000 less its width.', example: 250 }
+              y: { type: integer, minimum: -7000, maximum: 7000, description: 'Where its bottom edge is, going up. The most is 7000 less its height.', example: 100 }
+              width: { type: integer, minimum: 1, maximum: 14000, description: 'How wide it is.', example: 100 }
+              height: { type: integer, minimum: 1, maximum: 14000, description: 'How high it is.', example: 100 }
 
     CueSummary:
       type: object

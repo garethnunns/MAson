@@ -45,7 +45,20 @@ function Object:Set(name, value)
   end
   if class == 'Part' and name == 'NAME' and props.NO == 0 and parent then rawget(parent, '_props').NAME = value end
   if class == 'Timecode' and name == 'OFFSETTCSLOT' then props.RAWOFFSETTCSLOT = tonumber(value) * 16777216 end
+  if class == 'Element' and value ~= nil then value = Object.element(props, name, value) end
   props[name] = value
+end
+-- A layout's element: grandMA3 keeps it on the canvas, turns a colour it
+-- can't read white and an action it doesn't know into its default, and an
+-- element with no target has nothing to show.
+function Object.element(props, name, value)
+  if name == 'POSX' then return tostring(math.max(-7000, math.min(7000 - tonumber(props.WIDTH), tonumber(value)))) end
+  if name == 'POSY' then return tostring(math.max(-7000, math.min(7000 - tonumber(props.HEIGHT), tonumber(value)))) end
+  if name:find('COLOR$') and not value:match('^%x%x%x%x%x%x%x%x$') then return 'FFFFFFFF' end
+  if name == 'ACTION' and not ({ ['Go+'] = 1, Toggle = 1, None = 1, ['<Layout: Go+>'] = 1 })[value] then return value == '' and 'None' or '<Object: PoolDefault>' end
+  if name == 'VISIBILITYBAR' and not props.OBJECT then return 'Hidden' end
+  if name == 'CUSTOMTEXTSIZE' and value ~= 'Default' and not tonumber(value) then return props[name] end
+  return value
 end
 function Object:PropertyCount() local n = 0; for _ in pairs(rawget(self, '_props')) do n = n + 1 end; return n end
 function Object:PropertyName(i)
@@ -82,6 +95,10 @@ function Object:Acquire(class, undo)
   local kids = rawget(self, '_kids')
   local o = obj(class or rawget(self, '_childClass') or (rawget(self, '_class') == 'TimeRange' and 'SubTrack') or 'Child', { NAME = 'new', NO = #kids + 1 })
   rawset(o, '_choices', rawget(self, '_childChoices'))
+  if class == 'Element' then
+    for k, v in pairs({ NAME = 'Element ' .. #kids + 1, POSX = '0', POSY = '0', WIDTH = '1', HEIGHT = '1', ACTION = 'None', APPEARANCE = '', BORDERSIZE = '2', BORDERCOLOR = '808080FF',
+      CUSTOMTEXTCOLOR = 'FFFFFFFF', CUSTOMTEXTSIZE = 'Default', VISIBILITYELEMENT = 'Visible', VISIBILITYBAR = 'Hidden' }) do o._props[k] = v end
+  end
   if class == 'Cue' then o._props.NO = -1; o._kids[1] = #newCues % 2 == 0 and {} or nil; newCues[#newCues + 1] = o end
   kids[#kids + 1] = o; rawset(o, '_parent', self); rawset(o, '_index', #kids); return o
 end
@@ -109,7 +126,7 @@ function Object:Create(no, _, undo)
 end
 function Object:GetChildClass()
   local class = rawget(self, '_class')
-  return rawget(self, '_childClass') or ({ TimeRange = 'SubTrack', Sequences = 'Sequence', Timecodes = 'Timecode', Sequence = 'Cue' })[class] or 'Child'
+  return rawget(self, '_childClass') or ({ TimeRange = 'SubTrack', Sequences = 'Sequence', Timecodes = 'Timecode', Sequence = 'Cue', Layout = 'Element' })[class] or 'Child'
 end
 function Object:Remove(i, undo) undoable(undo); self:Delete(i) end
 function Object:Delete(i)
@@ -952,6 +969,97 @@ Cmd = function() return 'Illegal Command' end
 status, body = T.answer('POST', '/api/v1/macros/3/go')
 check('a command grandMA3 refuses is 400', status == 400 and body.error:find('Illegal Command', 1, true), json(body))
 Cmd = realCmd
+
+-- Layouts: elements placed on a canvas, each for something in the show.
+do
+  local layout = obj('Layout', { NAME = 'Stage', NO = 4, DIMENSIONW = '1920', DIMENSIONH = '1080', NOTE = '' })
+  local layouts = obj('Layouts', { NAME = 'Layouts', NO = 9 }, { layout })
+  rawset(layouts, '_parent', pool); pool._handles.layouts = layouts
+  local allowedBefore, listBefore, cmdBefore, deleteBefore = T.state.allowed, ObjectList, Cmd, Object.Delete
+  local red = ShowData().Appearances:Children()[1]
+  ObjectList = function(address)
+    if address == 'Sequence 7 Thru 12' then return { running, stopped } end
+    if address == 'Appearance ' .. red.NO then return { red } end
+    return listBefore(address)
+  end
+  Cmd = function(command, undo)
+    local no, element = command:match('^Assign Appearance (%d+) At Element (%d+)$')
+    if no then layout._kids[tonumber(element)]._props.APPEARANCE = 'Appearance ' .. no .. " 'x'" end
+    return cmdBefore(command, undo)
+  end
+  -- An element's number is its place.
+  Object.Delete = function(self, i) deleteBefore(self, i); if self == layout then for n, k in ipairs(self._kids) do k._props.NO = n end end end
+  local at = '/api/v1/layouts/4'
+  local function ask(method, path, sent) return T.answer(method, at .. path, sent) end
+
+  T.state.allowed = { read = true }
+  local a, b, c = ask('PATCH', '', '{"name":"x"}'), ask('POST', '/elements', '{}'), ask('DELETE', '/elements/1')
+  check('layouts: changes need allowing', a == 403 and b == 403 and c == 403 and ask('PATCH', '/elements', '{}') == 403 and ask('PATCH', '/elements/1', '{}') == 403)
+  T.state.allowed = { read = true, create = true, update = true, delete = true }
+
+  local code, got = T.answer('GET', '/api/v1/layouts')
+  check('layouts: the list', code == 200 and got.layouts[1].no == 4 and got.layouts[1].width == 1920 and got.layouts[1].elementCount == 0, json(got))
+  local from = #undos
+  code, got = ask('POST', '/elements', '{"target":"Sequence 7","x":-150,"y":-20.6,"appearance":"Appearance ' .. red.NO .. '","borderColor":"#ff8000","customText":"Hi","visibility":{"bar":true}}')
+  check('layouts: a new element', code == 200 and got.no == 1 and got.x == -150 and got.y == -21 and got.width == 100 and got.height == 100
+    and got.target.address == 'Sequence 7' and got.appearance.no == red.NO and got.borderColor == '#FF8000FF' and got.customText == 'Hi' and got.visibility.bar == true, json(got))
+  check('layouts: it is one undo, closed', #undos == from + 1 and undos[#undos].closed and undos[#undos].changes == 1)
+  code, got = ask('POST', '/elements', '{"elements":[{"x":0},{"x":100,"width":20}]}')
+  check('layouts: a list of them', code == 200 and #got.elements == 2 and got.elements[2].no == 3 and got.elements[2].width == 20 and got.elements[2].visibility == nil, json(got))
+  code, got = ask('POST', '/elements', '{"elements":[{"x":0},{"visibility":{"bar":true}}]}')
+  check('layouts: one grandMA3 refuses adds none', code == 400 and #layout._kids == 3, json(got))
+
+  code, got = ask('PATCH', '/elements', '{"elements":[{"no":1,"x":10},{"no":3,"y":-30}]}')
+  check('layouts: moving several', code == 200 and got.elements[1].x == 10 and got.elements[2].y == -30 and got.elements[2].no == 3, json(got))
+  for sent, says in pairs({
+    ['{"elements":[{"no":1,"x":99},{"no":77}]}'] = 'Element 2 of the list: No element 77',
+    ['{"elements":[{"no":1,"x":99},{"no":1}]}'] = 'there twice',
+    ['{"elements":[{"no":1,"x":99},{"x":1}]}'] = 'no is needed',
+    ['{"elements":[{"no":1,"x":99},{"no":2,"zed":1}]}'] = 'no zed',
+    ['{}'] = 'list with at least one',
+  }) do
+    code, got = ask('PATCH', '/elements', sent)
+    check('layouts: a wrong list changes nothing: ' .. says, code >= 400 and code < 500 and got.error:find(says, 1, true) and layout._kids[1].POSX == '10', json(got))
+  end
+  for sent, says in pairs({
+    ['{"x":8000}'] = '-7000 to 7000', ['{"x":"a"}'] = 'x is a number', ['{"width":0}'] = '1 to 14000', ['{"borderColor":"red"}'] = 'as hex', ['{"target":"Sequence 99"}'] = 'Nothing at',
+    ['{"target":"Sequence 7 Thru 12"}'] = 'one object', ['{"appearance":"Sequence 7"}'] = 'is an appearance', ['{"no":5}'] = 'can\'t be changed', ['{"visibility":{"zed":true}}'] = 'no zed',
+    ['{"action":"Fly"}'] = 'still <Layout: Go+>', ['{"customTextSize":"huge"}'] = 'still Default', ['{"x":6950}'] = 'still 10',
+  }) do
+    layout._kids[1]._props.ACTION = '<Layout: Go+>'
+    code, got = ask('PATCH', '/elements/1', sent)
+    check('layouts: refused, ' .. sent, code == 400 and got.error:find(says, 1, true) ~= nil and layout._kids[1].POSX == '10' and layout._kids[1].ACTION == '<Layout: Go+>', json(got))
+  end
+  code, got = ask('PATCH', '/elements/1', '{"x":6960,"width":40}')
+  check('layouts: moved to the edge as it shrinks', code == 200 and got.x == 6960 and got.width == 40, json(got))
+  code, got = ask('PATCH', '/elements/1', '{"target":"","appearance":""}')
+  check('layouts: no target, no appearance', code == 200 and got.target == nil and got.appearance == nil, json(got))
+  code, got = ask('PATCH', '', '{"name":"Rig","width":800,"height":600,"note":"n"}')
+  check('layouts: changing one', code == 200 and got.name == 'Rig' and got.width == 800 and got.height == 600 and got.note == 'n' and got.elements == nil, json(got))
+  code, got = ask('GET', '?offset=1&limit=1')
+  check('layouts: a page of its elements', code == 200 and got.elementCount == 3 and got.offset == 1 and #got.elements == 1 and got.elements[1].no == 2, json(got))
+  code, got = ask('DELETE', '/elements/1')
+  check('layouts: deleting one, and those after it move down', code == 200 and got.deleted.no == 1 and #layout._kids == 2 and select(2, ask('GET', '/elements/2')).width == 20, json(got))
+  local pooled = #layouts._kids
+  from = #undos
+  code, got = T.answer('POST', '/api/v1/layouts', '{"no":2,"name":"Plan","width":640,"elements":[{"x":5},{"target":"Sequence 7"}]}')
+  check('layouts: a new one with its elements', code == 200 and got.no == 2 and got.name == 'Plan' and got.width == 640 and got.elementCount == 2
+    and got.elements[1].x == 5 and got.elements[2].no == 2 and #layouts._kids == pooled + 1, json(got))
+  check('layouts: is one undo', #undos == from + 1 and undos[#undos].closed)
+  code, got = T.answer('POST', '/api/v1/layouts', '{}')
+  check('layouts: a new one goes after the last', code == 200 and got.no == 5 and got.elements == nil, json(got))
+  pooled = #layouts._kids
+  for sent, says in pairs({ ['{"no":4}'] = 'already a layout 4', ['{"no":1.5}'] = 'whole number', ['{"zed":1}'] = 'no zed', ['{"name":7}'] = 'name is text', ['{"width":0}'] = '1 to 14000',
+    ['{"elements":[{"x":9000}]}'] = 'Element 1 of the list', ['{"elements":[]}'] = 'at least one', ['{"elements":[{"x":1},{"visibility":{"bar":true}}]}'] = 'take true for bar' }) do
+    code, got = T.answer('POST', '/api/v1/layouts', sent)
+    check('layouts: a wrong one isn\'t made, ' .. sent, code == 400 and got.error:find(says, 1, true) ~= nil and #layouts._kids == pooled, json(got))
+  end
+  T.state.allowed = { read = true, update = true, delete = true }
+  check('layouts: making one needs creating allowed', T.answer('POST', '/api/v1/layouts', '{}') == 403)
+  T.state.allowed = { read = true, create = true, update = true, delete = true }
+  check('layouts: not there', ask('GET', '/elements/9') == 404 and T.answer('GET', '/api/v1/layouts/99') == 404)
+  T.state.allowed, ObjectList, Cmd, Object.Delete = allowedBefore, listBefore, cmdBefore, deleteBefore
+end
 
 local realDataPool = DataPool
 DataPool = function() error('something broke') end

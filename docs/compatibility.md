@@ -88,6 +88,20 @@ The whole test also passed on onPC 2.5.1 with MAson 0.5.0 or earlier, before res
 | [`GET /presets/{pool}`](https://garethnunns.github.io/MAson/#/pools/getpresetpool) | ✓ | ✓ | ✓ | ✓ | ✓ |
 | [`GET /timers`](https://garethnunns.github.io/MAson/#/pools/listtimers) | ✓ | ✓ | ✓ | ✓ | ✓ |
 
+## Layouts
+
+| Route | 2.2.1.1 | 2.2.5.2 | 2.3.2.0 | 2.4.2.2 | 2.5.1.1 |
+| --- | --- | --- | --- | --- | --- |
+| [`GET /layouts`](https://garethnunns.github.io/MAson/#/layouts/listlayouts) | - | - | - | ✓ | - |
+| [`POST /layouts`](https://garethnunns.github.io/MAson/#/layouts/addlayout) | - | - | - | ✓ | - |
+| [`GET /layouts/{no}`](https://garethnunns.github.io/MAson/#/layouts/getlayout) | - | - | - | ✓ | - |
+| [`PATCH /layouts/{no}`](https://garethnunns.github.io/MAson/#/layouts/updatelayout) | - | - | - | ✓ | - |
+| [`PATCH /layouts/{no}/elements`](https://garethnunns.github.io/MAson/#/layouts/updatelayoutelements) | - | - | - | ✓ | - |
+| [`POST /layouts/{no}/elements`](https://garethnunns.github.io/MAson/#/layouts/addlayoutelements) | - | - | - | ✓ | - |
+| [`GET /layouts/{no}/elements/{element}`](https://garethnunns.github.io/MAson/#/layouts/getlayoutelement) | - | - | - | ✓ | - |
+| [`PATCH /layouts/{no}/elements/{element}`](https://garethnunns.github.io/MAson/#/layouts/updatelayoutelement) | - | - | - | ✓ | - |
+| [`DELETE /layouts/{no}/elements/{element}`](https://garethnunns.github.io/MAson/#/layouts/deletelayoutelement) | - | - | - | ✓ | - |
+
 ## Control
 
 | Route | 2.2.1.1 | 2.2.5.2 | 2.3.2.0 | 2.4.2.2 | 2.5.1.1 |

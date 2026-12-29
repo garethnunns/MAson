@@ -188,6 +188,15 @@ local macros = get('/macros', { macros = { list = poolItem({ lineCount = 'number
 if macros and macros.macros[1] then
   get('/macros/' .. macros.macros[1].no, poolItem({ lines = { list = { no = 'number?', command = 'string?', enabled = 'boolean?' } } }))
 else skip('GET /macros/<no>: no macros') end
+local LAYOUT_ELEMENT = { no = 'number', href = 'string', x = 'number', y = 'number', width = 'number', height = 'number', action = 'string?', customText = 'string?',
+  borderColor = 'string?', target = opt({ class = 'string', name = 'string?', address = 'string?' }), visibility = { element = 'boolean', bar = 'boolean' } }
+local layouts = get('/layouts', { layouts = { list = poolItem({ elementCount = 'number', width = 'number', height = 'number' }) } })
+local layout
+for _, l in ipairs(layouts and layouts.layouts or {}) do if not layout and l.elementCount > 0 then layout = l end end
+if layout then
+  get('/layouts/' .. layout.no .. '?limit=100', poolItem({ elementCount = 'number', offset = 'number', elements = { list = LAYOUT_ELEMENT } }))
+  get('/layouts/' .. layout.no .. '/elements/1', LAYOUT_ELEMENT)
+else skip('GET /layouts/<no>: no layout has elements') end
 local groups = get('/groups', { groups = { list = poolItem({ fixtureCount = 'number' }) } })
 local group
 for _, g in ipairs(groups and groups.groups or {}) do if not group and g.fixtureCount > 0 then group = g end end
@@ -521,6 +530,40 @@ if playbackToo then
         change('PATCH', '/inout/psn/' .. added.no, { name = 'MAson again' }, nil, function(p) return p.name == 'MAson again' end)
         change('DELETE', '/inout/psn/' .. added.no, nil, nil, function(d) return d.deleted ~= nil end)
       end
+
+      -- A layout of its own, with elements for the test sequence.
+      if free('/layouts', 'layouts') then
+        change('POST', '/layouts', { no = N, name = 'MAson new', elements = list({ { x = 5, target = 'Sequence 9001' }, { x = 200 } }) }, nil,
+          function(l) return l.no == N and l.name == 'MAson new' and l.elementCount == 2 and l.elements[1].x == 5 and l.elements[2].width == 100 end)
+        command('Oops /NoConfirm')
+        report(free('/layouts', 'layouts'), 'Oops takes a new layout away, elements and all')
+        report(request('POST', '/layouts', { no = N, elements = list({ { visibility = { bar = true } } }) }) == 400 and free('/layouts', 'layouts'), 'a layout with an element grandMA3 won\'t take isn\'t made')
+        change('POST', '/layouts', { no = N }, '(empty)', function(l) return l.no == N and l.elementCount == 0 end)
+        change('PATCH', '/layouts/9001', { name = 'MAson test', width = 800, height = 600 }, nil, function(l) return l.name == 'MAson test' and l.width == 800 and l.height == 600 end)
+        change('POST', '/layouts/9001/elements', { target = 'Sequence 9001', x = -150, y = -20, customText = 'Hi "x" $y; Off', borderColor = '#FF8000', visibility = { bar = true } }, nil,
+          function(e) return e.no == 1 and e.x == -150 and e.y == -20 and e.width == 100 and e.target.no == N and e.customText == 'Hi "x" $y; Off' and e.borderColor == '#FF8000FF' and e.visibility.bar end)
+        local many = list()
+        for n = 1, 200 do many[n] = { x = n * 10, y = 0, width = 10, height = 10 } end
+        change('POST', '/layouts/9001/elements', { elements = many }, '(200 elements)', function(b) return #b.elements == 200 and b.elements[200].no == 201 and b.elements[200].x == 2000 end)
+        change('GET', '/layouts/9001', nil, '(its elements)', function(l) return l.elementCount == 201 and #l.elements == 201 end)
+        change('PATCH', '/layouts/9001/elements/1', { x = 6960, width = 40, action = 'Toggle' }, nil, function(e) return e.x == 6960 and e.width == 40 and e.action == 'Toggle' end)
+        report(request('PATCH', '/layouts/9001/elements/1', { action = 'Fly' }) == 400 and select(2, request('GET', '/layouts/9001/elements/1')).action == 'Toggle', 'an action grandMA3 doesn\'t know is refused, and put back')
+        change('PATCH', '/layouts/9001/elements', { elements = list({ { no = 1, x = 10 }, { no = 2, y = -30 } }) }, nil, function(b) return b.elements[1].x == 10 and b.elements[2].y == -30 end)
+        command('Oops /NoConfirm')
+        local _, undone = request('GET', '/layouts/9001')
+        report(undone.elements[1].x == 6960 and undone.elements[2].y == 0, 'Oops moves them back')
+        local _, looks = request('GET', '/appearances')
+        local look = looks and looks.appearances[1]
+        if look then
+          change('PATCH', '/layouts/9001/elements/1', { appearance = 'Appearance ' .. look.no }, '(its appearance)', function(e) return e.appearance and e.appearance.no == look.no end)
+          change('PATCH', '/layouts/9001/elements/1', { appearance = '' }, '(its target\'s appearance)', function(e) return e.appearance == nil end)
+        end
+        change('DELETE', '/layouts/9001/elements/1', nil, nil, function(d) return d.deleted.no == 1 end)
+        command('Oops /NoConfirm')
+        report(select(2, request('GET', '/layouts/9001')).elementCount == 201, 'Oops brings back an element')
+        command('Delete Layout 9001 /NoConfirm')
+        report(free('/layouts', 'layouts'), 'the test layout is deleted')
+      else skip('layouts: 9001 is taken') end
 
       -- A show often has no sounds: an empty one is enough to read.
       local _, media = request('GET', '/sounds')
