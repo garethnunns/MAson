@@ -693,6 +693,13 @@ do
   check('emptying a track is one undo', steps('DELETE', events) == '1 with 3')
   check('adding cues is one undo', steps('POST', '/api/v1/sequences/21/cues', '{"cues": [{"number": 1}, {"number": 2}]}') == '1 with 2')
   check('reading is none', steps('GET', '/api/v1/sequences/21') == '0 with 0')
+  ask('POST', events, '{"timeSeconds": 8, "cue": 1.5}')
+  local sent = #commands
+  check('changing something is one undo', steps('PATCH', events .. '/1.1.1', '{"timeSeconds": 9, "cue": 1}') == '1 with 0')
+  check('which grandMA3 is told of once, with nothing from the request in it', #commands == sent + 1 and commands[#commands]:find('^Set %a+ [%d%.]+ Property "Lock" ""$'), commands[#commands])
+  sent = #commands
+  steps('PATCH', '/api/v1/show/DataPool/Sequences/21', '{"properties": {"Name": "\\"; Delete Sequence 1"}}')
+  check('not even a name that looks like a command', #commands == sent + 1 and not commands[#commands]:find('Delete'), commands[#commands])
   check('nor is a refused request', steps('POST', '/api/v1/sequences/21/cues', '{"number": 1}') == '0 with 0')
   check('one that fails part way is closed', (function()
     local acquire = Object.Acquire

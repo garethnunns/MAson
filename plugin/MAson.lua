@@ -249,10 +249,10 @@ local function isHandle(value)
     return MAsonTest ~= nil and type(value) == 'table' and value.GetClass ~= nil
 end
 
--- What a request adds and deletes is one step of grandMA3's Oops. Without a
+-- What a request adds, changes and deletes is one step of grandMA3's Oops. Without a
 -- handle, Oops passes over it and undoes whatever came before. It's opened by
 -- the first change, as one with nothing in it would be a step too.
-local Undo = {}
+local Undo = { kept = {} }
 
 function Undo.handle()
     if not Undo.open then
@@ -264,8 +264,21 @@ end
 
 function Undo.close()
     local handle = Undo.open
-    Undo.open = nil
+    Undo.open, Undo.adding, Undo.kept = nil, nil, {}
     if handle then pcall(CloseUndo, handle) end
+end
+
+-- Has Oops put an object back as it is now, whatever is then set on it. What's
+-- set from Lua isn't undone, but a command makes grandMA3 remember all of the
+-- object, even this one, which it refuses. Nothing from a request goes in the
+-- command: it could run as one, or open an editor that waits for someone.
+-- Something the request added goes when that's undone, so needs no more.
+function Undo.keep(object)
+    if Undo.adding then return end
+    local ok, address = pcall(function() return object:ToAddr() end)
+    if not ok or type(address) ~= 'string' or not address:find('^%a+ [%d%.]+$') or Undo.kept[address] then return end
+    Undo.kept[address] = true
+    pcall(function() Cmd('Set ' .. address .. ' Property "Lock" ""', Undo.handle()) end)
 end
 
 -- Deletes an object's child, by place. Remove, as Delete can't be undone even
@@ -279,6 +292,7 @@ end
 -- itself it adds a SubTrack, whose events can't fire cues, and grandMA3
 -- crashes (LEARNINGS.md).
 local function acquire(object)
+    Undo.adding = true
     if className(object) == 'TimeRange' then return object:Acquire('CmdSubTrack', Undo.handle()) end
     local ok, class = pcall(function() return object:GetChildClass() end)
     if ok and class then return object:Acquire(class, Undo.handle()) end
@@ -961,6 +975,7 @@ local function findCue(sequence, number)
 end
 
 local function setOrRefuse(object, name, value)
+    Undo.keep(object)
     local ok, failure = pcall(function() object:Set(name, tostring(value)) end)
     if not ok then error({ status = 400, message = 'Could not set ' .. name .. ': ' .. tostring(failure) }, 0) end
 end
@@ -1003,6 +1018,7 @@ local function createIn(pool, what, body)
     if childByNumber(pool, no) then
         error({ status = 400, message = 'There is already a ' .. what .. ' ' .. no }, 0)
     end
+    Undo.adding = true
     local ok, item = pcall(function() return pool:Create(no, pool:GetChildClass(), Undo.handle()) end)
     if not ok or not isHandle(item) then error({ status = 400, message = 'Could not add ' .. what .. ' ' .. no }, 0) end
     if body.name ~= nil then setOrRefuse(item, 'Name', body.name) end
@@ -1094,6 +1110,7 @@ function Cues.make(sequence, list)
         for _, new in ipairs(sorted) do
             while numbers[place] and numbers[place] < new.body.number do place = place + 1 end
             local cue
+            Undo.adding = true
             if numbers[place] then cue = sequence:Insert(place, 'Cue', Undo.handle()) else cue = sequence:Acquire('Cue', Undo.handle()) end
             if not isHandle(cue) then error({ status = 400, message = 'Could not add cue ' .. new.body.number }, 0) end
             added[#added + 1] = cue
@@ -1679,6 +1696,7 @@ local function applyEvent(object, track, body, cues)
     if time then setOrRefuse(object, 'Time', time) end
     if body.token ~= nil then setOrRefuse(object, 'Token', body.token) end
     if body.cue ~= nil then
+        Undo.keep(object)
         local ok, failure = pcall(function() object.CueDestination = cues[tonumber(body.cue)] end)
         if not ok then error({ status = 400, message = 'Could not set its cue: ' .. tostring(failure) }, 0) end
     end
@@ -1850,6 +1868,7 @@ end
 
 local function setProperties(object, values)
     local changed = array()
+    if next(values or {}) then Undo.keep(object) end
     for name, value in pairs(values or {}) do
         local ok, failure = pcall(function() object:Set(name, tostring(value)) end)
         if not ok then
@@ -2262,7 +2281,10 @@ local function applyFields(object, fields, body, what)
         if field.ro then bad(key .. ' can\'t be changed') end
     end
     for _, field in ipairs(fields) do
-        if body[field[1]] ~= nil then setField(object, field, body[field[1]]) end
+        if body[field[1]] ~= nil then
+            Undo.keep(object)
+            setField(object, field, body[field[1]])
+        end
     end
 end
 

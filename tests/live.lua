@@ -406,12 +406,19 @@ if playbackToo then
         local _, sequence = request('GET', '/sequences/9002')
         report(sequence.cues and #sequence.cues == 201, 'Oops undoes a list of cues')
         request('POST', '/sequences/9002/cues', { cues = list({ { number = 300 }, { number = 250.25, name = 'Late' } }) })
+        change('PATCH', '/sequences/9002/cues/1', { name = 'say "hi" $x; Off', inFade = 3, note = 'changed' }, '(a cue of a song)', function(c) return near(c.inFade, 3) end)
+        command('Oops /NoConfirm')
         _, sequence = request('GET', '/sequences/9002')
+        report(sequence.cues[1].name == 'Hit 1' and near(sequence.cues[1].inFade, 0) and sequence.cues[1].note == '' and #sequence.cues == 203, 'Oops undoes changes to a cue')
         report(sequence.cues and #sequence.cues == 203 and sequence.cues[2].name == 'Between' and sequence.cues[202].name == 'Late', 'new cues go in their place')
         report(request('POST', '/sequences/9002/cues', { cues = list({ { number = 400 }, { number = 1 } }) }) == 400
           and #select(2, request('GET', '/sequences/9002')).cues == 203, 'a list of cues with one wrong adds none')
         change('POST', '/timecodes', { no = M, name = 'MAson song', offsetSeconds = 3600, slot = 1, frameReadout = '25 fps' }, nil, function(t)
           return t.no == M and t.name == 'MAson song' and near(t.offsetSeconds, 3600) and t.slot == 1 and tostring(t.frameReadout):find('25') end)
+        change('PATCH', '/timecodes/9002', { offsetSeconds = 60, name = 'Changed' }, '(to undo)', function(t) return near(t.offsetSeconds, 60) end)
+        command('Oops /NoConfirm')
+        local _, timecode = request('GET', '/timecodes/9002')
+        report(timecode.name == 'MAson song' and near(timecode.offsetSeconds, 3600), 'Oops undoes changes to a timecode')
         change('PATCH', '/timecodes/9002', { slot = -1, offsetSeconds = 7200, frameReadout = '30 fps', durationSeconds = 60 }, nil, function(t)
           return t.slot == -1 and near(t.offsetSeconds, 7200) and near(t.durationSeconds, 60) end)
         local track = change('POST', '/timecodes/9002/tracks', { sequence = M }, '(for a song)', function(t) return t.key ~= nil end)
@@ -419,6 +426,8 @@ if playbackToo then
           local path = '/timecodes/9002/tracks/' .. track.key .. '/events'
           for _, label in ipairs({ '(500 events)', '(500 again)' }) do
             change('POST', path, { events = events }, label, function(b) return #b.events == 500 and near(b.events[500].timeSeconds, 200) and b.events[500].cue.number == 100 end)
+            change('PATCH', path .. '/1.1.2', { timeSeconds = 0.9, cue = 7, token = 'Goto' }, '(an event of a song) ' .. label, function(e) return e.cue.number == 7 end)
+            command('Oops /NoConfirm')
             local _, listed = request('GET', path)
             report(listed and listed.events and #listed.events == 500 and listed.events[2].cue.number == 2, 'they are listed ' .. label)
             change('DELETE', path, nil, label, function(d) return d.deleted == 500 end)
