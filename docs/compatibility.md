@@ -37,14 +37,16 @@ The whole test also passed on onPC 2.3.2.0, 2.4.2.2 and 2.5.1 with MAson 0.5.0 o
 | [`GET /show/{path}`](https://garethnunns.github.io/mason/#/show/getshowobject) | ✓ |
 | [`PATCH /show/{path}`](https://garethnunns.github.io/mason/#/show/updateshowobject) | ✓ |
 | [`POST /show/{path}`](https://garethnunns.github.io/mason/#/show/addshowchild) | - |
-| [`DELETE /show/{path}`](https://garethnunns.github.io/mason/#/show/deleteshowobject) | - |
+| [`DELETE /show/{path}`](https://garethnunns.github.io/mason/#/show/deleteshowobject) | ✓ |
 
 ## Playback
 
 | Route | 2.5.1.1 |
 | --- | --- |
 | [`GET /sequences`](https://garethnunns.github.io/mason/#/playback/listsequences) | ✓ |
+| [`POST /sequences`](https://garethnunns.github.io/mason/#/playback/addsequence) | ✓ |
 | [`GET /sequences/{no}`](https://garethnunns.github.io/mason/#/playback/getsequence) | ✓ |
+| [`POST /sequences/{no}/cues`](https://garethnunns.github.io/mason/#/playback/addcue) | ✓ |
 | [`PATCH /sequences/{no}/cues/{cue}`](https://garethnunns.github.io/mason/#/playback/updatecue) | ✓ |
 | [`PATCH /sequences/{no}/cues/{cue}/parts/{part}`](https://garethnunns.github.io/mason/#/playback/updatecuepart) | ✓ |
 | [`GET /playback`](https://garethnunns.github.io/mason/#/playback/getplayback) | ✓ |
@@ -57,10 +59,13 @@ The whole test also passed on onPC 2.3.2.0, 2.4.2.2 and 2.5.1 with MAson 0.5.0 o
 | Route | 2.5.1.1 |
 | --- | --- |
 | [`GET /timecodes`](https://garethnunns.github.io/mason/#/timecodes/listtimecodes) | ✓ |
+| [`POST /timecodes`](https://garethnunns.github.io/mason/#/timecodes/addtimecode) | ✓ |
 | [`GET /timecodes/{no}`](https://garethnunns.github.io/mason/#/timecodes/gettimecode) | ✓ |
+| [`PATCH /timecodes/{no}`](https://garethnunns.github.io/mason/#/timecodes/updatetimecode) | ✓ |
 | [`POST /timecodes/{no}/tracks`](https://garethnunns.github.io/mason/#/timecodes/addtimecodetrack) | ✓ |
 | [`GET /timecodes/{no}/tracks/{key}/events`](https://garethnunns.github.io/mason/#/timecodes/gettrackevents) | ✓ |
 | [`POST /timecodes/{no}/tracks/{key}/events`](https://garethnunns.github.io/mason/#/timecodes/addtrackevent) | ✓ |
+| [`DELETE /timecodes/{no}/tracks/{key}/events`](https://garethnunns.github.io/mason/#/timecodes/cleartrackevents) | ✓ |
 | [`PATCH /timecodes/{no}/tracks/{key}/events/{id}`](https://garethnunns.github.io/mason/#/timecodes/updatetrackevent) | ✓ |
 | [`DELETE /timecodes/{no}/tracks/{key}/events/{id}`](https://garethnunns.github.io/mason/#/timecodes/deletetrackevent) | ✓ |
 

@@ -932,53 +932,194 @@ local function findCue(sequence, number)
     error({ status = 404, message = 'No cue ' .. tostring(number) .. ' in sequence ' .. tostring(poolNo(sequence)) }, 0)
 end
 
--- What a part takes, as the answers name it, and as grandMA3 names it.
-local PART_TIMES = { inFade = 'CueInFade', outFade = 'CueOutFade', inDelay = 'CueInDelay', outDelay = 'CueOutDelay', commandDelay = 'CommandDelay' }
-local PART_TEXT = { command = 'Command' }
+local function setOrRefuse(object, name, value)
+    local ok, failure = pcall(function() object:Set(name, tostring(value)) end)
+    if not ok then error({ status = 400, message = 'Could not set ' .. name .. ': ' .. tostring(failure) }, 0) end
+end
 
-local function applyPart(part, body)
-    for field, property in pairs(PART_TIMES) do
-        local value = body[field]
-        if value ~= nil then
-            if type(value) ~= 'number' or value < 0 then
-                error({ status = 400, message = field .. ' must be a number of seconds, 0 or more' }, 0)
-            end
-            local ok, failure = pcall(function() part:Set(property, tostring(value)) end)
-            if not ok then error({ status = 400, message = 'Could not set ' .. field .. ': ' .. tostring(failure) }, 0) end
-        end
+local function seconds(body, name)
+    local value = body[name]
+    if value == nil then return nil end
+    if type(value) ~= 'number' or value < 0 then
+        error({ status = 400, message = name .. ' must be a number of seconds, 0 or more' }, 0)
     end
-    for field, property in pairs(PART_TEXT) do
-        if body[field] ~= nil then
-            local ok, failure = pcall(function() part:Set(property, tostring(body[field])) end)
-            if not ok then error({ status = 400, message = 'Could not set ' .. field .. ': ' .. tostring(failure) }, 0) end
+    return value
+end
+
+-- Checks each of a list before anything is changed, saying which was wrong.
+local function checkEach(list, what, check)
+    if type(list) ~= 'table' or #list == 0 then
+        error({ status = 400, message = 'Send a list with at least one ' .. what:lower() .. ' in it' }, 0)
+    end
+    for place, item in ipairs(list) do
+        local ok, failure = pcall(function()
+            if type(item) ~= 'table' then error({ status = 400, message = 'is not an object' }, 0) end
+            check(item)
+        end)
+        if not ok then
+            if type(failure) ~= 'table' then error(failure, 0) end
+            error({ status = failure.status, message = what .. ' ' .. place .. ' of the list: ' .. failure.message }, 0)
         end
     end
 end
 
--- A cue's timing and command are its part 0's, as the answers give them;
--- its name and note are the cue's own.
-local function updateCue(no, number, body)
+-- A new item in a pool, at the body's `no` or else after the last one.
+local function createIn(pool, what, body)
+    local no, last = body.no, 0
+    for _, item in ipairs(children(pool)) do last = math.max(last, poolNo(item) or 0) end
+    if no == nil then no = last + 1 end
+    if type(no) ~= 'number' or no < 1 or no % 1 ~= 0 then
+        error({ status = 400, message = 'no must be a whole number, 1 or more' }, 0)
+    end
+    no = math.floor(no)
+    if childByNumber(pool, no) then
+        error({ status = 400, message = 'There is already a ' .. what .. ' ' .. no }, 0)
+    end
+    local ok, item = pcall(function() return pool:Create(no) end)
+    if not ok or not isHandle(item) then error({ status = 400, message = 'Could not add ' .. what .. ' ' .. no }, 0) end
+    if body.name ~= nil then setOrRefuse(item, 'Name', body.name) end
+    return item
+end
+
+-- What a part takes, as the answers name it, and as grandMA3 names it.
+local PART_TIMES = { inFade = 'CueInFade', outFade = 'CueOutFade', inDelay = 'CueInDelay', outDelay = 'CueOutDelay', commandDelay = 'CommandDelay' }
+local PART_TEXT = { command = 'Command', name = 'Name' }
+
+local Cues = {}
+
+function Cues.check(body)
+    for field in pairs(PART_TIMES) do seconds(body, field) end
+end
+
+function Cues.applyPart(part, body)
+    for field, property in pairs(PART_TIMES) do
+        if body[field] ~= nil then setOrRefuse(part, property, body[field]) end
+    end
+    for field, property in pairs(PART_TEXT) do
+        if body[field] ~= nil then setOrRefuse(part, property, body[field]) end
+    end
+end
+
+-- A cue's name, timing and command are its part 0's: grandMA3 ignores a
+-- name set on the cue. Its note is its own.
+function Cues.apply(cue, body)
+    local part = children(cue)[1]
+    if part then Cues.applyPart(part, body) end
+    if body.note ~= nil then setOrRefuse(cue, 'Note', body.note) end
+end
+
+function Cues.update(no, number, body)
     body = body or {}
     local sequence = findSequence(no)
     local cue = findCue(sequence, number)
-    local part = children(cue)[1]
-    if part then applyPart(part, body) end
-    for _, field in ipairs({ 'name', 'note' }) do
-        if body[field] ~= nil then
-            local ok, failure = pcall(function() cue:Set(field == 'name' and 'Name' or 'Note', tostring(body[field])) end)
-            if not ok then error({ status = 400, message = 'Could not set ' .. field .. ': ' .. tostring(failure) }, 0) end
-        end
-    end
+    Cues.check(body)
+    Cues.apply(cue, body)
     return describeCue(cue, showHref(sequence))
 end
 
-local function updatePart(no, number, partNo, body)
+function Cues.updatePart(no, number, partNo, body)
+    body = body or {}
     local sequence = findSequence(no)
     local cue = findCue(sequence, number)
     local part = childByNumber(cue, tonumber(partNo))
     if not part then error({ status = 404, message = 'No part ' .. tostring(partNo) .. ' in cue ' .. tostring(number) }, 0) end
-    applyPart(part, body or {})
+    Cues.check(body)
+    Cues.applyPart(part, body)
     return describePart(part)
+end
+
+-- Checks new cues: each with a number grandMA3 takes, not used already.
+function Cues.checkNew(list, sequence)
+    local used = {}
+    for _, cue in ipairs(sequence and cueList(sequence) or {}) do used[cueNumber(cue)] = true end
+    checkEach(list, 'Cue', function(body)
+        local number = body.number
+        if type(number) ~= 'number' or number < 0.001 or number > 9999.999
+            or math.abs(number * 1000 - math.floor(number * 1000 + 0.5)) > 1e-6 then
+            error({ status = 400, message = 'number is needed, from 0.001 to 9999.999' }, 0)
+        end
+        number = math.floor(number * 1000 + 0.5) / 1000
+        if used[number] then error({ status = 400, message = 'there is already a cue ' .. string.format('%g', number) }, 0) end
+        used[number] = true
+        Cues.check(body)
+    end)
+end
+
+-- Whether a new cue has a part that can be set: grandMA3 lists one before
+-- then that has no methods.
+function Cues.ready(cue)
+    local part = children(cue)[1]
+    local ok, set = pcall(function() return part.Set end)
+    return ok and set ~= nil
+end
+
+-- Adds cues that have been checked. They're added as objects, as storing one
+-- takes what's in the programmer and starts the sequence. Each is put in its
+-- place: grandMA3 gives one after a higher number a new number.
+function Cues.make(sequence, list)
+    local sorted, numbers, added = {}, {}, {}
+    for place, body in ipairs(list) do sorted[place] = { body = body, place = place } end
+    table.sort(sorted, function(a, b) return a.body.number < b.body.number end)
+    for place, cue in ipairs(children(sequence)) do numbers[place] = cueNumber(cue) or -1 end
+    local ok, failure = pcall(function()
+        local place = 1
+        for _, new in ipairs(sorted) do
+            while numbers[place] and numbers[place] < new.body.number do place = place + 1 end
+            local cue
+            if numbers[place] then cue = sequence:Insert(place, 'Cue') else cue = sequence:Acquire('Cue') end
+            if not isHandle(cue) then error({ status = 400, message = 'Could not add cue ' .. new.body.number }, 0) end
+            added[#added + 1] = cue
+            new.cue = cue
+            cue:Set('No', string.format('%.3f', new.body.number))
+            table.insert(numbers, place, new.body.number)
+        end
+        -- grandMA3 gives a new cue its part once it has had a moment.
+        for _ = 1, 50 do
+            local waiting = false
+            for _, cue in ipairs(added) do waiting = waiting or not Cues.ready(cue) end
+            if not waiting or not coroutine.isyieldable() then break end
+            coroutine.yield(0)
+        end
+        for _, new in ipairs(sorted) do
+            local number = cueNumber(new.cue)
+            if not Cues.ready(new.cue) or not number or math.abs(number - new.body.number) > 0.0005 then
+                error({ status = 400, message = 'grandMA3 would not add cue ' .. new.body.number }, 0)
+            end
+            Cues.apply(new.cue, new.body)
+        end
+    end)
+    if not ok then
+        for place = #added, 1, -1 do pcall(function() sequence:Delete(added[place].index) end) end
+        error(failure, 0)
+    end
+    local href, described = showHref(sequence), array()
+    for _, new in ipairs(sorted) do described[new.place] = describeCue(new.cue, href) end
+    return described
+end
+
+-- One cue, or a list of them as `cues`: all are added, or none.
+function Cues.add(no, body)
+    local sequence = findSequence(no)
+    body = body or {}
+    local list = body.cues or { body }
+    Cues.checkNew(list, sequence)
+    local made = Cues.make(sequence, list)
+    return body.cues and { cues = made } or made[1]
+end
+
+function Cues.addSequence(body)
+    body = body or {}
+    if body.cues ~= nil then Cues.checkNew(body.cues) end
+    local pool = DataPool().Sequences
+    local sequence = createIn(pool, 'sequence', body)
+    if body.cues then
+        local ok, failure = pcall(Cues.make, sequence, body.cues)
+        if not ok then
+            pcall(function() pool:Delete(sequence.index) end)
+            error(failure, 0)
+        end
+    end
+    return describeSequence(sequence, true)
 end
 
 local function playback()
@@ -1390,7 +1531,9 @@ local function describeTimecode(timecode, poolHref)
         end
     end
     item.offsetSeconds = offsetSeconds(timecode)
+    item.slot = tonumber(displayProp(timecode, 'TCSlot') or '')
     item.frameReadout = displayProp(timecode, 'FrameReadout')
+    item.durationSeconds = cursorSeconds(displayProp(timecode, 'Duration'), item.frameReadout)
     item.cursor = displayProp(timecode, 'Cursor')
     item.cursorSeconds = cursorSeconds(item.cursor, item.frameReadout)
     item.tracks = tracks
@@ -1466,31 +1609,41 @@ local function findEvent(track, id)
     error({ status = 404, message = 'No event ' .. tostring(id) .. ' in that track' }, 0)
 end
 
-local function setOrRefuse(object, name, value)
-    local ok, failure = pcall(function() object:Set(name, tostring(value)) end)
-    if not ok then error({ status = 400, message = 'Could not set ' .. name .. ': ' .. tostring(failure) }, 0) end
+local Events = {}
+
+-- The cues a track's events can fire, by number; nil if it doesn't drive a
+-- sequence.
+function Events.cues(track)
+    local target = prop(track, 'target')
+    if isMarkerTrack(track) or not (isHandle(target) and className(target) == 'Sequence') then return nil end
+    local cues = {}
+    for _, cue in ipairs(cueList(target)) do cues[cueNumber(cue)] = cue end
+    return cues
 end
 
-local function seconds(body, name)
-    local value = body[name]
-    if value == nil then return nil end
-    if type(value) ~= 'number' or value < 0 then
-        error({ status = 400, message = name .. ' must be a number of seconds, 0 or more' }, 0)
-    end
-    return value
-end
-
--- Sets what the body gives on an event or marker. A cue is set as the cue
--- itself: grandMA3 reads a number given as text as some other object.
-local function applyEvent(object, track, body)
-    body = body or {}
-    local time = seconds(body, 'timeSeconds')
+-- Checks what the body gives for an event or marker, before it's set.
+function Events.check(track, body, cues)
+    seconds(body, 'timeSeconds')
     if isMarkerTrack(track) then
-        if time then setOrRefuse(object, 'Start', time) end
-        local duration = seconds(body, 'durationSeconds')
-        if duration == 0 then
+        if seconds(body, 'durationSeconds') == 0 then
             error({ status = 400, message = 'grandMA3 won\'t take a duration of 0: give more, or leave it out for a marker with no length' }, 0)
         end
+    elseif body.cue ~= nil then
+        if not cues then
+            error({ status = 400, message = 'This track doesn\'t drive a sequence, so its events have no cue' }, 0)
+        end
+        if not cues[tonumber(body.cue) or false] then error({ status = 400, message = 'No cue ' .. tostring(body.cue) .. ' in its sequence' }, 0) end
+    end
+end
+
+-- Sets what the body gives on an event or marker, once checked. A cue is set
+-- as the cue itself: grandMA3 reads a number given as text as some other
+-- object.
+local function applyEvent(object, track, body, cues)
+    local time = body.timeSeconds
+    if isMarkerTrack(track) then
+        if time then setOrRefuse(object, 'Start', time) end
+        local duration = body.durationSeconds
         if duration then setOrRefuse(object, 'Duration', duration) end
         if body.name ~= nil then setOrRefuse(object, 'Name', body.name) end
         return
@@ -1498,17 +1651,7 @@ local function applyEvent(object, track, body)
     if time then setOrRefuse(object, 'Time', time) end
     if body.token ~= nil then setOrRefuse(object, 'Token', body.token) end
     if body.cue ~= nil then
-        local target = prop(track, 'target')
-        if not (isHandle(target) and className(target) == 'Sequence') then
-            error({ status = 400, message = 'This track doesn\'t drive a sequence, so its events have no cue' }, 0)
-        end
-        local wanted = tonumber(body.cue)
-        local found
-        for _, cue in ipairs(cueList(target)) do
-            if wanted and cueNumber(cue) == wanted then found = cue end
-        end
-        if not found then error({ status = 400, message = 'No cue ' .. tostring(body.cue) .. ' in its sequence' }, 0) end
-        local ok, failure = pcall(function() object.CueDestination = found end)
+        local ok, failure = pcall(function() object.CueDestination = cues[tonumber(body.cue)] end)
         if not ok then error({ status = 400, message = 'Could not set its cue: ' .. tostring(failure) }, 0) end
     end
 end
@@ -1522,8 +1665,6 @@ local function answerEvent(object, track)
     end
     return nil
 end
-
-local Events = {}
 
 -- A new track goes in the first track group, which is added if there's none
 -- yet. Its sequence is set as the object: grandMA3 ignores it as text.
@@ -1542,37 +1683,115 @@ function Events.addTrack(no, body)
     return { key = '1.' .. #children(group), target = ref(sequence) }
 end
 
+-- What a new timecode takes, or a change to one, checked before it's set.
+function Events.checkTimecode(body)
+    seconds(body, 'durationSeconds')
+    if body.offsetSeconds ~= nil and type(body.offsetSeconds) ~= 'number' then
+        error({ status = 400, message = 'offsetSeconds must be a number of seconds' }, 0)
+    end
+    local slot = body.slot
+    if slot ~= nil and (type(slot) ~= 'number' or slot % 1 ~= 0 or slot < -1 or slot > 8) then
+        error({ status = 400, message = 'slot must be 1 to 8, 0 for the selected one, or -1 for grandMA3\'s own clock' }, 0)
+    end
+    -- grandMA3 keeps the rate it had, without saying so, if given another.
+    local readout = body.frameReadout
+    if readout ~= nil and not ({ ['24 fps'] = true, ['25 fps'] = true, ['30 fps'] = true, ['60 fps'] = true, Seconds = true })[readout] then
+        error({ status = 400, message = 'frameReadout must be 24 fps, 25 fps, 30 fps, 60 fps or Seconds' }, 0)
+    end
+end
+
+function Events.applyTimecode(timecode, body)
+    if body.offsetSeconds ~= nil then setOrRefuse(timecode, 'OffsetTCSlot', body.offsetSeconds) end
+    if body.slot ~= nil then setOrRefuse(timecode, 'TCSlot', string.format('%d', body.slot)) end
+    if body.durationSeconds ~= nil then setOrRefuse(timecode, 'Duration', body.durationSeconds) end
+    if body.frameReadout ~= nil then setOrRefuse(timecode, 'FrameReadout', body.frameReadout) end
+end
+
+function Events.addTimecode(body)
+    body = body or {}
+    Events.checkTimecode(body)
+    local timecode = createIn(DataPool().Timecodes, 'timecode', body)
+    Events.applyTimecode(timecode, body)
+    return describeTimecode(timecode)
+end
+
+function Events.updateTimecode(no, body)
+    body = body or {}
+    local timecode = findIn(DataPool().Timecodes, no, 'timecode')
+    Events.checkTimecode(body)
+    if body.name ~= nil then setOrRefuse(timecode, 'Name', body.name) end
+    Events.applyTimecode(timecode, body)
+    return describeTimecode(timecode)
+end
+
 -- A new event goes in the track's first sub-track, which is added if it has
--- none yet, and a new marker in the marker track.
+-- none yet, and a new marker in the marker track. Given a list, as `events`,
+-- all are added or none.
 function Events.add(no, key, body)
     local _, track = findTimecodeTrack(no, key)
-    if not (body and body.timeSeconds ~= nil) then
-        error({ status = 400, message = 'timeSeconds is needed' }, 0)
+    body = body or {}
+    local list = body.events or { body }
+    local cues = Events.cues(track)
+    local function check(item)
+        if item.timeSeconds == nil then error({ status = 400, message = 'timeSeconds is needed' }, 0) end
+        Events.check(track, item, cues)
     end
-    local holder = track
+    if body.events then checkEach(list, 'Event', check) else check(body) end
+    local holder, prefix = track, ''
     if not isMarkerTrack(track) then
         local timeRange = children(track)[1]
         if not timeRange then
             error({ status = 400, message = 'That track has no time range to add an event to' }, 0)
         end
-        holder = children(timeRange)[1]
+        holder, prefix = children(timeRange)[1], '1.1.'
         if not holder then
             local added
             added, holder = pcall(acquire, timeRange)
             if not added or not isHandle(holder) then error({ status = 400, message = 'Could not add a sub-track for the event' }, 0) end
         end
     end
-    local ok, object = pcall(acquire, holder)
-    if not ok or not isHandle(object) then error({ status = 400, message = 'Could not add an event' }, 0) end
-    applyEvent(object, track, body)
-    return answerEvent(object, track)
+    local before, added = childCount(holder), {}
+    local ok, failure = pcall(function()
+        for place, item in ipairs(list) do
+            local made, object = pcall(acquire, holder)
+            if not made or not isHandle(object) then error({ status = 400, message = 'Could not add an event' }, 0) end
+            added[place] = object
+            applyEvent(object, track, item, cues)
+        end
+    end)
+    if not ok then
+        for place = #added, 1, -1 do pcall(function() holder:Delete(before + place) end) end
+        error(failure, 0)
+    end
+    local target = prop(track, 'target')
+    local targetHref = isHandle(target) and showHref(target) or nil
+    local described = array()
+    for place, object in ipairs(added) do
+        described[place] = describeEvent({ id = prefix .. (before + place), object = object }, track, targetHref)
+    end
+    return body.events and { events = described } or described[1]
 end
 
 function Events.update(no, key, id, body)
+    body = body or {}
     local _, track = findTimecodeTrack(no, key)
     local entry = findEvent(track, id)
-    applyEvent(entry.object, track, body)
+    local cues = Events.cues(track)
+    Events.check(track, body, cues)
+    applyEvent(entry.object, track, body, cues)
     return answerEvent(entry.object, track)
+end
+
+-- Empties a track, so a song can be sent again.
+function Events.clear(no, key)
+    local _, track = findTimecodeTrack(no, key)
+    local entries = trackEvents(track)
+    for place = #entries, 1, -1 do
+        local object = entries[place].object
+        local ok, failure = pcall(function() object:Parent():Delete(object.index) end)
+        if not ok then error({ status = 400, message = 'Could not delete event ' .. entries[place].id .. ': ' .. tostring(failure) }, 0) end
+    end
+    return { deleted = #entries }
 end
 
 function Events.delete(no, key, id)
@@ -2776,6 +2995,8 @@ local routes = {
         function(query, _, no, modeNo) return readPixels(query, no, modeNo) end },
     { 'GET', '^/api/v1/sequences$', 'read', function(query) return sequencesList(query) end },
     { 'GET', '^/api/v1/sequences/([%d%.]+)$', 'read', function(_, _, no) return describeSequence(findSequence(no), true) end },
+    { 'POST', '^/api/v1/sequences$', 'create', function(_, body) return Cues.addSequence(body) end },
+    { 'POST', '^/api/v1/sequences/([%d%.]+)/cues$', 'create', function(_, body, no) return Cues.add(no, body) end },
     { 'GET', '^/api/v1/playback$', 'read', function() return playback() end },
     { 'GET', '^/api/v1/timecodes$', 'read', function() return timecodesList() end },
     { 'GET', '^/api/v1/timecodes/(%d+)$', 'read', function(_, _, no)
@@ -2783,6 +3004,9 @@ local routes = {
     end },
     { 'GET', '^/api/v1/timecodes/(%d+)/tracks/(%d+%.%d+)/events$', 'read',
         function(_, _, no, key) return timecodeEvents(no, key) end },
+    { 'POST', '^/api/v1/timecodes$', 'create', function(_, body) return Events.addTimecode(body) end },
+    { 'PATCH', '^/api/v1/timecodes/(%d+)$', 'update', function(_, body, no) return Events.updateTimecode(no, body) end },
+    { 'DELETE', '^/api/v1/timecodes/(%d+)/tracks/(%d+%.%d+)/events$', 'delete', function(_, _, no, key) return Events.clear(no, key) end },
     { 'POST', '^/api/v1/timecodes/(%d+)/tracks$', 'create', function(_, body, no) return Events.addTrack(no, body) end },
     { 'POST', '^/api/v1/timecodes/(%d+)/tracks/(%d+%.%d+)/events$', 'create',
         function(_, body, no, key) return Events.add(no, key, body) end },
@@ -2791,9 +3015,9 @@ local routes = {
     { 'DELETE', '^/api/v1/timecodes/(%d+)/tracks/(%d+%.%d+)/events/([%d%.]+)$', 'delete',
         function(_, _, no, key, id) return Events.delete(no, key, id) end },
     { 'PATCH', '^/api/v1/sequences/([%d%.]+)/cues/([%d%.]+)$', 'update',
-        function(_, body, no, number) return updateCue(no, number, body) end },
+        function(_, body, no, number) return Cues.update(no, number, body) end },
     { 'PATCH', '^/api/v1/sequences/([%d%.]+)/cues/([%d%.]+)/parts/(%d+)$', 'update',
-        function(_, body, no, number, part) return updatePart(no, number, part, body) end },
+        function(_, body, no, number, part) return Cues.updatePart(no, number, part, body) end },
     { 'GET', '^/api/v1/appearances$', 'read', function() return appearances() end },
     { 'GET', '^/api/v1/macros$', 'read', function() return macros() end },
     { 'GET', '^/api/v1/macros/(%d+)$', 'read', function(_, _, no) return macro(no) end },
@@ -3977,6 +4201,7 @@ if MAsonTest then
     MAsonTest.logRequest = logRequest
     MAsonTest.decode = decode
     MAsonTest.encode = encode
+    MAsonTest.array = array
     MAsonTest.state = state
     MAsonTest.modePixels = modePixels
 end

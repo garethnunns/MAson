@@ -252,6 +252,41 @@ paths:
                     type: array
                     description: 'Every sequence, in pool order.'
                     items: { $ref: '#/components/schemas/Sequence' }
+    post:
+      tags: [Playback]
+      operationId: addSequence
+      summary: Add a sequence, with its cues
+      description: 'Needs creating allowed. Its cues can be sent with it, in any order. Nothing is added if any of it is wrong. The cues are empty: nothing is taken from the programmer, and the sequence doesn''t start.'
+      requestBody:
+        required: true
+        description: The sequence to add.
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                no:
+                  type: integer
+                  minimum: 1
+                  description: 'Its pool number, which has to be free. Left out, it goes after the last one.'
+                  example: 7
+                name:
+                  type: string
+                  description: 'Its name.'
+                  example: Song
+                cues:
+                  type: array
+                  description: 'Its cues.'
+                  items: { $ref: '#/components/schemas/NewCue' }
+            example: { no: 7, name: Song, cues: [{ number: 1, name: Intro }, { number: 2, name: Verse, inFade: 2 }] }
+      responses:
+        '200':
+          description: The new sequence, with its cues
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SequenceWithCues' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/NotAllowed' }
   /sequences/{no}:
     get:
       tags: [Playback]
@@ -266,12 +301,62 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/SequenceWithCues' }
         '404': { $ref: '#/components/responses/NotFound' }
+  /sequences/{no}/cues:
+    post:
+      tags: [Playback]
+      operationId: addCue
+      summary: Add a cue, or a list of them
+      description: 'Needs creating allowed. Send one cue, or a list as `cues`, in any order: each goes in its place by number. A list is added whole, or not at all if any of it is wrong. The cues are empty: nothing is taken from the programmer, and the sequence doesn''t start.'
+      parameters:
+        - $ref: '#/components/parameters/no'
+      requestBody:
+        required: true
+        description: The cue or cues to add.
+        content:
+          application/json:
+            schema:
+              anyOf:
+                - $ref: '#/components/schemas/NewCue'
+                - type: object
+                  required: [cues]
+                  description: 'Several cues.'
+                  properties:
+                    cues:
+                      type: array
+                      minItems: 1
+                      description: 'The cues to add.'
+                      items: { $ref: '#/components/schemas/NewCue' }
+            examples:
+              one:
+                summary: One cue
+                value: { number: 5, name: Bridge, inFade: 2 }
+              several:
+                summary: Several cues
+                value: { cues: [{ number: 5, name: Bridge }, { number: 6, name: Outro, note: Wait for the singer }] }
+      responses:
+        '200':
+          description: The new cue, or for a list the new `cues` in the order they were sent
+          content:
+            application/json:
+              schema:
+                anyOf:
+                  - $ref: '#/components/schemas/Cue'
+                  - type: object
+                    description: 'The cues added.'
+                    properties:
+                      cues:
+                        type: array
+                        description: 'The new cues, in the order they were sent.'
+                        items: { $ref: '#/components/schemas/Cue' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/NotAllowed' }
+        '404': { $ref: '#/components/responses/NotFound' }
   /sequences/{no}/cues/{cue}:
     patch:
       tags: [Playback]
       operationId: updateCue
       summary: Change a cue's timing, command, name or note
-      description: 'Needs updating allowed. Only what''s given changes. Timing and command go on its part 0, as [`/sequences/{no}`](#/playback/getsequence) reads them; for another part, use [its parts route](#/playback/updatecuepart). Cues are added with [`POST /command`](#/commands/runcommand) (`Store Sequence 7 Cue 5`), as grandMA3 stores them.'
+      description: 'Needs updating allowed. Only what''s given changes. Timing and command go on its part 0, as [`/sequences/{no}`](#/playback/getsequence) reads them; for another part, use [its parts route](#/playback/updatecuepart). Cues are added with [`POST /sequences/{no}/cues`](#/playback/addcue).'
       parameters:
         - $ref: '#/components/parameters/no'
         - $ref: '#/components/parameters/cue'
@@ -289,7 +374,7 @@ paths:
     patch:
       tags: [Playback]
       operationId: updateCuePart
-      summary: Change a part's timing or command
+      summary: Change a part's timing, command or name
       description: Needs updating allowed. Only what's given changes.
       parameters:
         - $ref: '#/components/parameters/no'
@@ -409,6 +494,36 @@ paths:
                     type: array
                     description: 'Every timecode show, in pool order.'
                     items: { $ref: '#/components/schemas/Timecode' }
+    post:
+      tags: [Timecodes]
+      operationId: addTimecode
+      summary: Add a timecode
+      description: 'Needs creating allowed. Then give it a track with [`POST /timecodes/{no}/tracks`](#/timecodes/addtimecodetrack).'
+      requestBody:
+        required: true
+        description: The timecode to add.
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/TimecodeChange'
+                - type: object
+                  description: 'Where it goes.'
+                  properties:
+                    no:
+                      type: integer
+                      minimum: 1
+                      description: 'Its pool number, which has to be free. Left out, it goes after the last one.'
+                      example: 7
+            example: { no: 7, name: Song, offsetSeconds: 3600, slot: 1, frameReadout: 25 fps }
+      responses:
+        '200':
+          description: The new timecode
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Timecode' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/NotAllowed' }
   /timecodes/{no}:
     get:
       tags: [Timecodes]
@@ -422,6 +537,29 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Timecode' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Timecodes]
+      operationId: updateTimecode
+      summary: Change a timecode's name, offset, slot, length or frame rate
+      description: Needs updating allowed. Only what's given changes.
+      parameters:
+        - $ref: '#/components/parameters/no'
+      requestBody:
+        required: true
+        description: What to set on the timecode.
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/TimecodeChange' }
+            example: { offsetSeconds: 3600, slot: 1 }
+      responses:
+        '200':
+          description: The timecode as it is now
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Timecode' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/NotAllowed' }
         '404': { $ref: '#/components/responses/NotFound' }
   /timecodes/{no}/tracks:
     post:
@@ -498,19 +636,78 @@ paths:
     post:
       tags: [Timecodes]
       operationId: addTrackEvent
-      summary: Add an event or marker
-      description: 'Needs creating allowed. An event goes in the track''s first sub-track, a marker in the marker track. `timeSeconds` is needed. A track with no sub-track yet is given one.'
+      summary: Add an event or marker, or a list of them
+      description: 'Needs creating allowed. An event goes in the track''s first sub-track, a marker in the marker track. `timeSeconds` is needed. A track with no sub-track yet is given one. Several are sent as `events`, and are all added, or none if any is wrong.'
       parameters:
         - $ref: '#/components/parameters/no'
         - $ref: '#/components/parameters/key'
-      requestBody: { $ref: '#/components/requestBodies/Event' }
+      requestBody:
+        required: true
+        description: The event or marker to add, or a list of them.
+        content:
+          application/json:
+            schema:
+              anyOf:
+                - $ref: '#/components/schemas/EventChange'
+                - type: object
+                  required: [events]
+                  description: 'Several events or markers.'
+                  properties:
+                    events:
+                      type: array
+                      minItems: 1
+                      description: 'The events or markers to add.'
+                      items: { $ref: '#/components/schemas/EventChange' }
+            examples:
+              event:
+                summary: An event that fires cue 5
+                value: { timeSeconds: 92.4, cue: 5, token: Goto }
+              marker:
+                summary: A marker
+                value: { timeSeconds: 45.5, name: Bridge, durationSeconds: 8 }
+              several:
+                summary: Several events
+                value: { events: [{ timeSeconds: 0, cue: 1 }, { timeSeconds: 11.64, cue: 2 }] }
       responses:
         '200':
-          description: The new event, with its id
+          description: The new event with its id, or for a list the new `events` in the order they were sent
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/Event' }
+              schema:
+                anyOf:
+                  - $ref: '#/components/schemas/Event'
+                  - type: object
+                    description: 'The events or markers added.'
+                    properties:
+                      events:
+                        type: array
+                        description: 'The new events, in the order they were sent.'
+                        items: { $ref: '#/components/schemas/Event' }
               example: { id: '1.1.27', href: /api/v1/show/DataPools/1/Timecodes/1/1/1/1/1/27, timeSeconds: 92.4, token: Goto, cue: { number: 5, name: Bridge, href: /api/v1/show/DataPools/1/Sequences/7/5 } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/NotAllowed' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [Timecodes]
+      operationId: clearTrackEvents
+      summary: Delete all of a track's events
+      description: 'Needs deleting allowed. The track stays, so its events can be sent again.'
+      parameters:
+        - $ref: '#/components/parameters/no'
+        - $ref: '#/components/parameters/key'
+      responses:
+        '200':
+          description: How many were deleted
+          content:
+            application/json:
+              schema:
+                type: object
+                description: 'What was deleted.'
+                properties:
+                  deleted:
+                    type: integer
+                    description: 'How many events or markers were deleted.'
+                    example: 26
         '400': { $ref: '#/components/responses/BadRequest' }
         '403': { $ref: '#/components/responses/NotAllowed' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -3261,7 +3458,7 @@ components:
 
     CueChange:
       type: object
-      description: 'What to set on a cue: its timing and command go on its part 0, its name and note on the cue.'
+      description: 'What to set on a cue: its timing, command and name go on its part 0, as grandMA3 keeps them.'
       properties:
         inFade: { type: number, minimum: 0, description: 'Seconds.', example: 2.5 }
         outFade: { type: number, minimum: 0, description: 'Seconds.', example: 3 }
@@ -3282,6 +3479,22 @@ components:
         outDelay: { type: number, minimum: 0, description: 'Seconds.', example: 0 }
         command: { type: string, description: 'The command it runs: empty for none.', example: Go+ Macro 3 }
         commandDelay: { type: number, minimum: 0, description: 'Seconds before its command runs.', example: 0 }
+        name: { type: string, description: 'Its name: part 0''s is the cue''s.', example: Video }
+
+    NewCue:
+      description: 'A cue to add.'
+      allOf:
+        - $ref: '#/components/schemas/CueChange'
+        - type: object
+          required: [number]
+          description: 'Its number, with what to set on it.'
+          properties:
+            number:
+              type: number
+              minimum: 0.001
+              maximum: 9999.999
+              description: 'Its number, to three decimal places. The sequence can''t have one of that number already.'
+              example: 5
 
     Playback:
       type: object
@@ -3364,6 +3577,14 @@ components:
               type: number
               description: 'The incoming timecode its time 0 sits at, in seconds.'
               example: 3600
+            slot:
+              type: integer
+              description: 'The timecode slot it follows: 0 is the selected one, and -1 grandMA3''s own clock.'
+              example: 1
+            durationSeconds:
+              type: number
+              description: 'How long it is, in seconds.'
+              example: 200
             frameReadout:
               type: string
               description: 'How it shows time: its frame rate.'
@@ -3380,6 +3601,16 @@ components:
               type: array
               description: 'Its tracks, each counting its events: ask for a track''s events with its `key`.'
               items: { $ref: '#/components/schemas/Track' }
+
+    TimecodeChange:
+      type: object
+      description: 'What to set on a timecode.'
+      properties:
+        name: { type: string, description: 'Its name.', example: Song }
+        offsetSeconds: { type: number, description: 'The incoming timecode its time 0 sits at, in seconds: 3600 for 01:00:00:00.', example: 3600 }
+        slot: { type: integer, minimum: -1, maximum: 8, description: 'The timecode slot it follows: 1 to 8, 0 for the selected one, or -1 for grandMA3''s own clock.', example: 1 }
+        durationSeconds: { type: number, minimum: 0, description: 'How long it is, in seconds. grandMA3 makes it longer to fit its events.', example: 200 }
+        frameReadout: { type: string, enum: [24 fps, 25 fps, 30 fps, 60 fps, Seconds], description: 'How it shows time. grandMA3 has no 29.97.', example: 25 fps }
 
     Track:
       type: object

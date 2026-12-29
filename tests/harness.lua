@@ -30,7 +30,22 @@ function Object:Get(name) return rawget(self, '_props')[name:upper()] end
 function Object:Set(name, value)
   local choices = rawget(self, '_choices')
   if choices and choices[name:upper()] and not choices[name:upper()][value] then return end
-  rawget(self, '_props')[name:upper()] = value
+  local class, props, parent = rawget(self, '_class'), rawget(self, '_props'), rawget(self, '_parent')
+  name = name:upper()
+  if class == 'Cue' then
+    -- A cue's name is its part 0's: one set on the cue is ignored. A number
+    -- lower than the cue before's is changed to follow it.
+    if name == 'NAME' then return end
+    if name == 'NO' then
+      value = math.floor(tonumber(value) * 1000 + 0.5)
+      local before = rawget(parent, '_kids')[rawget(self, '_index') - 1]
+      local last = before and before.NO or 0
+      if value <= last then value = (last // 1000 + 1) * 1000 end
+    end
+  end
+  if class == 'Part' and name == 'NAME' and props.NO == 0 and parent then rawget(parent, '_props').NAME = value end
+  if class == 'Timecode' and name == 'OFFSETTCSLOT' then props.RAWOFFSETTCSLOT = tonumber(value) * 16777216 end
+  props[name] = value
 end
 function Object:PropertyCount() local n = 0; for _ in pairs(rawget(self, '_props')) do n = n + 1 end; return n end
 function Object:PropertyName(i)
@@ -44,13 +59,47 @@ function Object:Addr()
   return p:Addr() .. '.' .. rawget(self, '_index')
 end
 function Object:AddrNative() return self:Addr() end
+-- New cues have no part, or one with no methods, until grandMA3 has had a
+-- moment, which it's given
+-- when the plugin yields.
+local newCues = {}
+local function moment()
+  for _, c in ipairs(newCues) do
+    local p = obj('Part', { NAME = 'Part 0', NO = 0, CUEINFADE = '0.00' })
+    c._kids[1] = p; rawset(p, '_parent', c); rawset(p, '_index', 1)
+  end
+  newCues = {}
+end
 -- A new child is numbered after the last, as grandMA3 numbers an OSC line
 -- or a remote, and takes the choices its list gives.
 function Object:Acquire(class)
   local kids = rawget(self, '_kids')
   local o = obj(class or rawget(self, '_childClass') or (rawget(self, '_class') == 'TimeRange' and 'SubTrack') or 'Child', { NAME = 'new', NO = #kids + 1 })
   rawset(o, '_choices', rawget(self, '_childChoices'))
+  if class == 'Cue' then o._props.NO = -1; o._kids[1] = #newCues % 2 == 0 and {} or nil; newCues[#newCues + 1] = o end
   kids[#kids + 1] = o; rawset(o, '_parent', self); rawset(o, '_index', #kids); return o
+end
+function Object:Insert(place, class)
+  local kids, o = rawget(self, '_kids'), self:Acquire(class)
+  table.insert(kids, place, table.remove(kids))
+  for n, k in ipairs(kids) do rawset(k, '_index', n) end
+  return o
+end
+-- A pool's new item goes in number order, and a sequence has its OffCue and
+-- CueZero from the start.
+function Object:Create(no)
+  local kids, place = rawget(self, '_kids'), 1
+  while kids[place] and kids[place].NO < no do place = place + 1 end
+  local class = rawget(self, '_class'):gsub('s$', '')
+  local o = self:Insert(place, class)
+  o._props.NO = no; o._props.NAME = class .. ' ' .. no
+  if class == 'Sequence' then
+    for n, name in ipairs({ 'OffCue', 'CueZero' }) do
+      local c = obj('Cue', { NAME = name, NO = n == 2 and 0 or nil }, { obj('Part', { NAME = 'Part 0', NO = 0 }) })
+      rawset(c, '_parent', o); rawset(c, '_index', n); o._kids[n] = c
+    end
+  end
+  return o
 end
 function Object:Delete(i)
   local kids = rawget(self, '_kids')
@@ -544,6 +593,85 @@ status, body = T.answer('DELETE', '/api/v1/timecodes/5/tracks/1.1/events/3')
 check('a marker is deleted', status == 200 and body.deleted and body.deleted.name == 'Outro', json(body))
 
 -- Changing a cue's timing.
+-- New sequences, cues and timecodes. They wait for grandMA3 part way, so
+-- they're asked in a coroutine, as the plugin runs in one.
+do
+  local function ask(...)
+    local thread, results = coroutine.create(T.answer), nil
+    local arguments = table.pack(...)
+    repeat
+      results = table.pack(coroutine.resume(thread, table.unpack(arguments)))
+      moment()
+    until coroutine.status(thread) == 'dead'
+    assert(results[1], results[2])
+    return results[2], results[3]
+  end
+  local function numbers(list)
+    local out = {}
+    for n, c in ipairs(list or {}) do out[n] = c.number .. ' ' .. c.name end
+    return table.concat(out, ', ')
+  end
+  local before = #commands
+  local code, answered = ask('POST', '/api/v1/sequences', '{"no": 20, "name": "New song", "cues": [{"number": 3, "name": "Drop"}, {"number": 1, "name": "Intro", "inFade": 2, "note": "soft"}]}')
+  check('a sequence is added with its cues, in number order', code == 200 and answered.no == 20 and answered.name == 'New song'
+    and numbers(answered.cues) == '1.0 Intro, 3.0 Drop' and answered.cues[1].inFade == 2 and answered.cues[1].note == 'soft', json(answered))
+  check('without a command, which would store the programmer', #commands == before)
+  code, answered = ask('POST', '/api/v1/sequences', '{"no": 20}')
+  check('not over one that\'s there', code == 400 and answered.error:find('already'), json(answered))
+  code, answered = ask('POST', '/api/v1/sequences', '{"no": 1.5}')
+  check('nor at half a number', code == 400, json(answered))
+  code, answered = ask('POST', '/api/v1/sequences', '{"no": 21, "cues": [{"number": 1}, {"number": 1}]}')
+  check('two cues of the same number are refused, saying which', code == 400 and answered.error:find('Cue 2 of the list'), json(answered))
+  check('and the sequence isn\'t left behind', ask('GET', '/api/v1/sequences/21') == 404)
+  code, answered = ask('POST', '/api/v1/sequences', '{}')
+  check('without a number it goes after the last', code == 200 and answered.no == 21, json(answered))
+  code, answered = ask('POST', '/api/v1/sequences/20/cues', '{"number": 1.5, "name": "Fill"}')
+  check('one cue is added in its place', code == 200 and answered.number == 1.5 and answered.name == 'Fill', json(answered))
+  code, answered = ask('POST', '/api/v1/sequences/20/cues', '{"cues": [{"number": 9, "name": "End"}, {"number": 2, "name": "Verse"}]}')
+  check('a list is answered in the order it was sent', code == 200 and numbers(answered.cues) == '9.0 End, 2.0 Verse', json(answered))
+  code, answered = ask('GET', '/api/v1/sequences/20')
+  check('and is in number order', numbers(answered.cues) == '1.0 Intro, 1.5 Fill, 2.0 Verse, 3.0 Drop, 9.0 End', json(answered))
+  for _, wrong in ipairs({ '{}', '{"number": 0}', '{"number": 10000}', '{"number": 4.0005}', '{"number": 3}', '{"cues": []}', '{"cues": [{"number": 4}, 5]}', '{"cues": [{"number": 4}, {"number": 5, "inFade": -1}]}' }) do
+    code, answered = ask('POST', '/api/v1/sequences/20/cues', wrong)
+    check('cues refused: ' .. wrong, code == 400, json(answered))
+  end
+  code, answered = ask('GET', '/api/v1/sequences/20')
+  check('and none of a refused list is added', #answered.cues == 5, json(answered))
+  -- grandMA3 failing part way: what was added is taken out again.
+  local real = Object.Insert
+  Object.Insert = function(self, place, class) if class == 'Cue' and place > 7 then return nil end; return real(self, place, class) end
+  code, answered = ask('POST', '/api/v1/sequences/20/cues', '{"cues": [{"number": 1.2}, {"number": 4}]}')
+  Object.Insert = real
+  check('a list that fails part way adds nothing', code == 400 and #select(2, ask('GET', '/api/v1/sequences/20')).cues == 5, json(answered))
+
+  code, answered = ask('POST', '/api/v1/timecodes', '{"no": 20, "name": "New song", "offsetSeconds": 3600, "slot": 2, "frameReadout": "25 fps", "durationSeconds": 200}')
+  check('a timecode is added, set as asked', code == 200 and answered.no == 20 and answered.name == 'New song' and answered.offsetSeconds == 3600
+    and answered.slot == 2 and answered.frameReadout == '25 fps' and answered.durationSeconds == 200, json(answered))
+  code, answered = ask('PATCH', '/api/v1/timecodes/20', '{"offsetSeconds": 7200, "slot": -1, "name": "Renamed"}')
+  check('and changed', code == 200 and answered.offsetSeconds == 7200 and answered.slot == -1 and answered.name == 'Renamed', json(answered))
+  for _, wrong in ipairs({ '{"slot": 9}', '{"slot": 1.5}', '{"frameReadout": "29.97 fps"}', '{"offsetSeconds": "1h"}', '{"durationSeconds": -1}' }) do
+    code, answered = ask('PATCH', '/api/v1/timecodes/20', wrong)
+    check('timecode refused: ' .. wrong, code == 400, json(answered))
+  end
+
+  local events = '/api/v1/timecodes/5/tracks/1.3/events'
+  code, answered = ask('POST', events, '{"events": [{"timeSeconds": 1, "cue": 1}, {"timeSeconds": 2.5, "cue": 1.5, "token": "Goto"}]}')
+  local list = answered.events or {}
+  check('events are added as a list', code == 200 and #list == 2 and list[1].cue.number == 1 and list[2].timeSeconds == 2.5 and list[2].cue.number == 1.5, json(answered))
+  local _, listed = ask('GET', events)
+  check('with the ids they\'re listed by', listed.events[1].id == list[1].id and listed.events[2].id == list[2].id, json(listed))
+  code, answered = ask('POST', events, '{"events": [{"timeSeconds": 3}, {"timeSeconds": 4, "cue": 99}]}')
+  check('a list with a wrong cue adds nothing, saying which', code == 400 and answered.error:find('Event 2 of the list')
+    and #select(2, ask('GET', events)).events == #listed.events, json(answered))
+  code, answered = ask('DELETE', events)
+  check('a track is emptied', code == 200 and answered.deleted == #listed.events and #select(2, ask('GET', events)).events == 0, json(answered))
+  code, answered = ask('POST', events, '{"timeSeconds": 8, "cue": 1.5}')
+  check('and filled again', code == 200 and answered.id == '1.1.1', json(answered))
+  for _, path in ipairs({ 'Sequences/21', 'Sequences/20', 'Timecodes/20' }) do
+    check('deleted again: ' .. path, ask('DELETE', '/api/v1/show/DataPool/' .. path) == 200)
+  end
+end
+
 status, body = T.answer('PATCH', '/api/v1/sequences/7/cues/1', '{"inFade": 2, "outDelay": 0.5, "name": "Verse 2", "command": "Macro 1"}')
 check('a cue\'s timing, command and name change', status == 200 and body.inFade == 2 and body.outDelay == 0.5 and body.name == 'Verse 2'
   and body.command == 'Macro 1', json(body))

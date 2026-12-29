@@ -386,6 +386,42 @@ if playbackToo then
       change('PATCH', '/sequences/9001/cues/2', { inFade = 2.5, outDelay = 0.5, note = 'API' }, nil,
         function(c) return near(c.inFade, 2.5) and near(c.outDelay, 0.5) and c.note == 'API' end)
       change('PATCH', '/sequences/9001/cues/2/parts/0', { inDelay = 1 }, nil, function(p) return near(p.inDelay, 1) end)
+      -- A song sent whole: a sequence with its cues, a timecode, and a
+      -- track of events, then the events again. As long as a real one, as
+      -- grandMA3's Lua is slow and the console waits for each request.
+      local list = MAsonTest.array
+      local M, cues, events = 9002, list(), list()
+      for n = 1, 200 do cues[n] = { number = 201 - n, name = 'Hit ' .. (201 - n) } end
+      for n = 1, 500 do events[n] = { timeSeconds = n * 0.4, cue = (n - 1) % 200 + 1 } end
+      if select(2, request('GET', '/sequences/9002')).no or select(2, request('GET', '/timecodes/9002')).no then
+        skip('sending a song whole: 9002 is taken')
+      else
+        change('PATCH', '/sequences/9001/cues/2', { name = 'Named' }, '(its name)', function(c) return c.name == 'Named' end)
+        change('POST', '/sequences', { no = M, name = 'MAson song', cues = cues }, '(200 cues)', function(s)
+          return s.no == M and s.name == 'MAson song' and #s.cues == 200 and s.cues[1].name == 'Hit 1' and s.cues[200].number == 200 and not s.running end)
+        change('POST', '/sequences/9002/cues', { number = 1.5, name = 'Between', inFade = 2 }, nil, function(c) return c.number == 1.5 and c.name == 'Between' and near(c.inFade, 2) end)
+        change('POST', '/sequences/9002/cues', { cues = list({ { number = 300 }, { number = 250.25, name = 'Late' } }) }, '(a list)', function(b) return #b.cues == 2 and b.cues[2].number == 250.25 end)
+        local _, sequence = request('GET', '/sequences/9002')
+        report(sequence.cues and #sequence.cues == 203 and sequence.cues[2].name == 'Between' and sequence.cues[202].name == 'Late', 'new cues go in their place')
+        report(request('POST', '/sequences/9002/cues', { cues = list({ { number = 400 }, { number = 1 } }) }) == 400
+          and #select(2, request('GET', '/sequences/9002')).cues == 203, 'a list of cues with one wrong adds none')
+        change('POST', '/timecodes', { no = M, name = 'MAson song', offsetSeconds = 3600, slot = 1, frameReadout = '25 fps' }, nil, function(t)
+          return t.no == M and t.name == 'MAson song' and near(t.offsetSeconds, 3600) and t.slot == 1 and tostring(t.frameReadout):find('25') end)
+        change('PATCH', '/timecodes/9002', { slot = -1, offsetSeconds = 7200, frameReadout = '30 fps', durationSeconds = 60 }, nil, function(t)
+          return t.slot == -1 and near(t.offsetSeconds, 7200) and near(t.durationSeconds, 60) end)
+        local track = change('POST', '/timecodes/9002/tracks', { sequence = M }, '(for a song)', function(t) return t.key ~= nil end)
+        if track and track.key then
+          local path = '/timecodes/9002/tracks/' .. track.key .. '/events'
+          for _, label in ipairs({ '(500 events)', '(500 again)' }) do
+            change('POST', path, { events = events }, label, function(b) return #b.events == 500 and near(b.events[500].timeSeconds, 200) and b.events[500].cue.number == 100 end)
+            local _, listed = request('GET', path)
+            report(listed and listed.events and #listed.events == 500 and listed.events[2].cue.number == 2, 'they are listed ' .. label)
+            change('DELETE', path, nil, label, function(d) return d.deleted == 500 end)
+          end
+        end
+        change('DELETE', '/show/DataPool/Timecodes/9002')
+        change('DELETE', '/show/DataPool/Sequences/9002')
+      end
       -- A new timecode is given a track for a sequence, then events. What
       -- grandMA3 adds to the track itself is there by the next request.
       local newTrack = change('POST', '/timecodes/9001/tracks', { sequence = N }, nil, function(t) return t.key and t.target.no == N end)
