@@ -9,7 +9,8 @@
 -- a throwaway show with everything allowed, it also stores a sequence, an
 -- executor page, a timer, a macro and a timecode, all numbered 9001, plays
 -- each through its routes, checks what changed, and deletes them; and adds,
--- changes and deletes an OSC line, a DMX remote and an Art-Net line.
+-- changes and deletes an OSC line, a DMX remote, a PSN system, and an
+-- Art-Net and an sACN line.
 -- --record keeps what worked for docs/compatibility.md: use it with
 -- --playback, so the routes that change things are in it too.
 -- Numbers for the routes that read one thing are taken from the show's own
@@ -345,6 +346,9 @@ if playbackToo then
         end
       end
       act('/pages/9001/executors/101/go', nil, nil, '/pages/9001', execIs(true))
+      act('/pages/9001/executors/101/go', nil, 'again', '/sequences', seqIs(true, 2))
+      act('/pages/9001/executors/101/goback', nil, nil, '/sequences', seqIs(true, 1))
+      act('/pages/9001/executors/101/pause')
       act('/pages/9001/executors/101/fader', { value = 40 }, nil, '/pages/9001', execIs(nil, 40))
       act('/pages/9001/executors/101/fader', { value = 100 }, 'back', '/pages/9001', execIs(nil, 100))
       act('/pages/9001/executors/101/off', nil, nil, '/pages/9001', execIs(false))
@@ -406,6 +410,11 @@ if playbackToo then
         local _, sequence = request('GET', '/sequences/9002')
         report(sequence.cues and #sequence.cues == 201, 'Oops undoes a list of cues')
         request('POST', '/sequences/9002/cues', { cues = list({ { number = 300 }, { number = 250.25, name = 'Late' } }) })
+        -- A cue's trigger is its own, and the rest its part 0's.
+        change('PATCH', '/show/DataPool/Sequences/9002/1', { properties = { TrigType = 'Time' } }, '(a cue\'s trigger)')
+        command('Oops /NoConfirm')
+        _, sequence = request('GET', '/sequences/9002')
+        report(sequence.cues[1].trigger.type == 'Go' and #sequence.cues == 203, 'Oops undoes a change to a cue\'s trigger')
         change('PATCH', '/sequences/9002/cues/1', { name = 'say "hi" $x; Off', inFade = 3, note = 'changed' }, '(a cue of a song)', function(c) return near(c.inFade, 3) end)
         command('Oops /NoConfirm')
         _, sequence = request('GET', '/sequences/9002')
@@ -478,8 +487,8 @@ if playbackToo then
         end
       else skip('timecode events: no timecode has a marker track') end
 
-      -- The menus: an OSC line, a DMX remote and an Art-Net line, each
-      -- added, changed and deleted, and the show's description put back.
+      -- The menus: an OSC line, a DMX remote, an Art-Net and an sACN line
+      -- and a PSN system, each added, changed and deleted, and the show's description put back.
       local added = change('POST', '/inout/osc', { name = 'MAson test', mode = 'UDP', destinationIp = '10.0.0.5', port = 9000, send = true }, nil,
         function(l) return l.name == 'MAson test' and l.port == 9000 and l.send == true end)
       if added and added.no then
@@ -491,11 +500,50 @@ if playbackToo then
       added = change('POST', '/inout/remotes/dmx', { name = 'MAson test', target = 'Sequence 9001', address = '512.512' }, nil,
         function(r) return r.target and r.target.no == N end)
       if added and added.no then
+        change('GET', '/inout/remotes/dmx/' .. added.no, nil, nil, function(r) return r.target and r.target.no == N end)
         change('PATCH', '/inout/remotes/dmx/' .. added.no, { target = '' }, '(aimed at nothing)', function(r) return r.target == nil end)
         change('DELETE', '/inout/remotes/dmx/' .. added.no, nil, nil, function(d) return d.deleted ~= nil end)
       end
       added = change('POST', '/dmxprotocols/artnet', { localUniverse = 1, amount = 1, subNet = 2 }, nil, function(l) return l.subNet == 2 end)
-      if added and added.no then change('DELETE', '/dmxprotocols/artnet/' .. added.no, nil, nil, function(d) return d.deleted ~= nil end) end
+      if added and added.no then
+        change('PATCH', '/dmxprotocols/artnet/' .. added.no, { subNet = 3 }, nil, function(l) return l.subNet == 3 end)
+        change('DELETE', '/dmxprotocols/artnet/' .. added.no, nil, nil, function(d) return d.deleted ~= nil end)
+      end
+      added = change('POST', '/dmxprotocols/sacn', { localUniverse = 1, amount = 1, sacnUniverse = 101, enabled = false }, nil,
+        function(l) return l.sacnUniverse == 101 and l.enabled == false end)
+      if added and added.no then
+        change('PATCH', '/dmxprotocols/sacn/' .. added.no, { priority = 90 }, nil, function(l) return l.priority == 90 end)
+        change('DELETE', '/dmxprotocols/sacn/' .. added.no, nil, nil, function(d) return d.deleted ~= nil end)
+      end
+      added = change('POST', '/inout/psn', { name = 'MAson test' }, nil, function(p) return p.name == 'MAson test' end)
+      if added and added.no then
+        change('GET', '/inout/psn/' .. added.no, nil, nil, function(p) return p.name == 'MAson test' end)
+        change('PATCH', '/inout/psn/' .. added.no, { name = 'MAson again' }, nil, function(p) return p.name == 'MAson again' end)
+        change('DELETE', '/inout/psn/' .. added.no, nil, nil, function(d) return d.deleted ~= nil end)
+      end
+
+      -- A show often has no sounds: an empty one is enough to read.
+      local _, media = request('GET', '/sounds')
+      if media and media.sounds and #media.sounds == 0 then
+        added = change('POST', '/show/MediaPools/Sounds', { properties = { Name = 'MAson test' } }, '(a sound)', function(a) return a.object and a.object.no ~= nil end)
+        if added and added.object then
+          change('GET', '/sounds/' .. added.object.no, nil, nil, function(m) return m.name == 'MAson test' end)
+          change('DELETE', '/show/MediaPools/Sounds/' .. added.object.no, nil, '(the sound)', function(d) return d.deleted ~= nil end)
+        end
+      end
+
+      -- Lines of the test macro, added by its path and by its address.
+      local function lineCount() local _, m = request('GET', '/show/DataPool/Macros/9001?depth=1'); return m and #(m.children or {}), m and m.addr end
+      local before, macro = lineCount()
+      change('POST', '/show/DataPool/Macros/9001', { properties = { Note = 'By path' } }, nil, function(a) return a.object ~= nil end)
+      added = change('POST', '/object/children?addr=' .. tostring(macro), { properties = { Note = 'By address' } }, nil, function(a) return a.object and a.object.addr ~= nil end)
+      report(lineCount() == before + 2, 'both lines are in the macro')
+      if added and added.object then
+        local line = '/object?addr=' .. added.object.addr
+        change('PATCH', line, { properties = { Note = 'Changed' } }, nil, function(a) return a.object.properties and a.object.properties.NOTE == 'Changed' end)
+        change('DELETE', line, nil, nil, function(d) return d.deleted ~= nil end)
+        report(lineCount() == before + 1, 'and one is deleted')
+      end
       local _, backup = request('GET', '/backup')
       change('PATCH', '/backup', { description = 'MAson test' }, nil, function(b) return b.description == 'MAson test' end)
       request('PATCH', '/backup', { description = backup and backup.description or '' })

@@ -276,9 +276,36 @@ end
 function Undo.keep(object)
     if Undo.adding then return end
     local ok, address = pcall(function() return object:ToAddr() end)
-    if not ok or type(address) ~= 'string' or not address:find('^%a+ [%d%.]+$') or Undo.kept[address] then return end
+    if not ok or type(address) ~= 'string' or not address:find('^%a+ [%d%.]+$') then return end
+    if Undo.remember(address) ~= 'Illegal object' then return end
+    for _, longer in ipairs(Undo.cueAddresses(object, address)) do Undo.remember(longer) end
+end
+
+-- Answers what grandMA3 did, or nil if it has been told of this one already.
+function Undo.remember(address)
+    if Undo.kept[address] then return nil end
     Undo.kept[address] = true
-    pcall(function() Cmd('Set ' .. address .. ' Property "Lock" ""', Undo.handle()) end)
+    local ok, result = pcall(function() return Cmd('Set ' .. address .. ' Property "Lock" ""', Undo.handle()) end)
+    return ok and result or nil
+end
+
+-- grandMA3 2.2 to 2.4 refuse a cue's own address (Sequence 7.1) in a
+-- command, and a part's, and Oops would then undo whatever came before. They
+-- take them written out. A cue is two: its trigger is its own, the rest its part 0's.
+function Undo.cueAddresses(object, address)
+    local class, cue, part = className(object), object, 0
+    if class == 'Part' then
+        cue, part = object:Parent(), address:match('(%d+)$')
+    elseif class ~= 'Cue' then
+        return {}
+    end
+    local ok, sequence = pcall(function() return cue:Parent():ToAddr() end)
+    local no = tonumber(prop(cue, 'no'))
+    if not ok or not no or not tostring(sequence):find('^Sequence [%d%.]+$') then return {} end
+    local written = string.format('%s Cue %.10g', sequence, no / 1000)
+    local whole = written .. ' Part ' .. part
+    if class == 'Part' then return { whole } end
+    return { written, whole }
 end
 
 -- Deletes an object's child, by place. Remove, as Delete can't be undone even
@@ -1985,7 +2012,23 @@ end
 
 -- Key functions that act while the key is held: pressed, they're turned
 -- on, released, off. Swop is Swap on the command line.
-local HELD = { Flash = 'Flash', Temp = 'Temp', Swop = 'Swap', Black = 'Black' }
+local HELD = { Flash = 'Flash', Temp = 'Temp', Swop = 'Swap', Swap = 'Swap', Black = 'Black' }
+
+-- What an executor's key is set to, or '' for nothing. grandMA3 2.2 has it in
+-- Key, with the command it runs in KeyCommand (SelectFixtures runs Selfix),
+-- and no Key for a custom command, which doesn't say what it acts on: run
+-- from here, Goto Cue 2 would be the selected sequence's.
+local function keyFunction(executor)
+    local key = displayProp(executor, 'KeyPress')
+    if key then return trim(key) end
+    key = trim(displayProp(executor, 'Key') or '')
+    local command = trim(displayProp(executor, 'KeyCommand') or '')
+    if key == '' and command ~= '' then
+        error({ status = 400, message = 'Its key has a custom command, which can\'t be run from here on grandMA3 2.2' }, 0)
+    end
+    if HELD[key] or command == '' then return key end
+    return command
+end
 
 -- Pressing or releasing an executor's key does what it's set to: a custom
 -- command (read back with the executor already in it), or its key function
@@ -1997,7 +2040,7 @@ local function executorKey(executor, release)
         local command = trim(displayProp(executor, prefix .. 'Command') or '')
         if command ~= '' then return runCommand(command) end
     end
-    local key = trim(displayProp(executor, 'KeyPress') or '')
+    local key = keyFunction(executor)
     if release then
         if HELD[key] then return runCommand(HELD[key] .. ' Off ' .. addr) end
         local unpress = trim(displayProp(executor, 'KeyUnpress') or '')

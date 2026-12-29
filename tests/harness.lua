@@ -700,6 +700,21 @@ do
   sent = #commands
   steps('PATCH', '/api/v1/show/DataPool/Sequences/21', '{"properties": {"Name": "\\"; Delete Sequence 1"}}')
   check('not even a name that looks like a command', #commands == sent + 1 and not commands[#commands]:find('Delete'), commands[#commands])
+  -- grandMA3 2.2 to 2.4 refuse a cue's address, and a part's, unless written out.
+  local cmd, refused = Cmd, {}
+  Cmd = function(command, undo)
+    if command:find('^Set Cue ') or command:find('^Set Part ') or command:find('^Set Sequence [%d]+%.') then
+      refused[#refused + 1] = command
+      return 'Illegal object'
+    end
+    return cmd(command, undo)
+  end
+  sent = #commands
+  local once = steps('PATCH', '/api/v1/sequences/21/cues/1', '{"name": "x", "inFade": 2, "note": "y"}')
+  local told = table.concat(commands, '\n', sent + 1)
+  check('changing a cue on 2.4 is one undo, its address written out', once == '1 with 0' and #refused == 2
+    and told == 'Set Sequence 21 Cue 1 Part 0 Property "Lock" ""\nSet Sequence 21 Cue 1 Property "Lock" ""', told)
+  Cmd = cmd
   check('nor is a refused request', steps('POST', '/api/v1/sequences/21/cues', '{"number": 1}') == '0 with 0')
   check('one that fails part way is closed', (function()
     local acquire = Object.Acquire
@@ -880,6 +895,28 @@ executor.KEYUSECUSTOMCOMMAND = 'No'; executor.KEYPRESS = 'Goto'
 status = T.answer('POST', '/api/v1/pages/1/executors/101/press')
 check('a Goto key, which asks for a cue, is 400', status == 400)
 executor.KEYPRESS = 'Go+'; executor.KEYUNPRESS = ''
+-- grandMA3 2.2 has a key's function in Key, and what it runs in KeyCommand.
+do
+  local function key(name, command, action)
+    executor._props.KEYPRESS, executor._props.KEYUNPRESS, executor._props.KEYUSECUSTOMCOMMAND = nil, nil, nil
+    executor._props.KEY, executor._props.KEYCOMMAND = name, command
+    local from = #commands
+    local code, answered = T.answer('POST', '/api/v1/pages/1/executors/101/' .. action)
+    return code .. ' ' .. (commands[from + 1] or answered.error or 'nothing')
+  end
+  local pressed = key('SelectFixtures', 'Selfix', 'press')
+  check('2.2: a key runs its command', pressed:find('^200 Selfix ') ~= nil, pressed)
+  pressed = key('Swap', 'Swap', 'press') .. ', ' .. key('Swap', 'Swap', 'release')
+  check('2.2: a held key goes on and off', pressed:find('^200 Swap On .*, 200 Swap Off ') ~= nil, pressed)
+  pressed = key('Top', 'Top', 'release')
+  check('2.2: letting go of one that isn\'t held does nothing', pressed == '200 nothing', pressed)
+  pressed = key('', 'Goto Cue 2', 'press')
+  check('2.2: a custom command is refused', pressed:find('^400 Its key has a custom command') ~= nil, pressed)
+  pressed = key('', '', 'press')
+  check('2.2: an empty key does nothing', pressed == '400 Its key does nothing', pressed)
+  executor._props.KEY, executor._props.KEYCOMMAND = nil, nil
+  executor.KEYPRESS = 'Go+'; executor.KEYUNPRESS = ''
+end
 status, body = T.answer('POST', '/api/v1/pages/1/executors/101/fader', '{"value":25}')
 check('an executor fader', status == 200 and executor._fader == 25, json(body))
 status = T.answer('POST', '/api/v1/pages/1/executors/102/go')

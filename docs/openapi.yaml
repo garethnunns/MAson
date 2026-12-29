@@ -1145,7 +1145,7 @@ paths:
       operationId: executorPress
       summary: Press its key
       description: >-
-        Needs playback allowed. Does what its key is set to: its custom command, as grandMA3 has it, or its key function on the executor (`Go+ Page 1.101`). Flash, Temp, Swop and Black act while held, so they're turned on until released. A key set to Goto is a 400, as it asks for a cue.
+        Needs playback allowed. Does what its key is set to: its custom command, as grandMA3 has it, or its key function on the executor (`Go+ Page 1.101`). Flash, Temp, Swop and Black act while held, so they're turned on until released. A key set to Goto is a 400, as it asks for a cue, and so is one with a custom command on grandMA3 2.2.
       parameters:
         - $ref: '#/components/parameters/page'
         - $ref: '#/components/parameters/executor'

@@ -15,7 +15,7 @@ A grandMA3 plugin that serves the show data over plain HTTP, so other programs c
 - What a request adds, changes or deletes is one Oops on the console.
 - Covers the show's pools, playback and patch, and the Network, In & Out, DMX Protocols and Backup menus.
 - Plain HTTP and JSON, with CORS open, so a web page can ask it as well as a script.
-- Tested on grandMA3 onPC 2.3.2, 2.4.2.2, 2.5.1 and 2.5.1.1: [what's been tried on each](docs/compatibility.md).
+- Tested on grandMA3 onPC 2.2.1.1, 2.2.5.2, 2.3.2, 2.4.2.2, 2.5.1 and 2.5.1.1: [what's been tried on each](docs/compatibility.md).
 
 ![MAson's logo, beside its window in grandMA3, running on three addresses on port 8089, with updating and playback allowed](docs/screenshots/share.png)
 

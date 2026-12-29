@@ -8,11 +8,18 @@
 # Each is a Redoc page with its spec (openapi.yaml) and the logo as its
 # favicon beside it, and its intro starts with which it is and links to the
 # others. All versions are built each time, so the site is whole after each
-# deploy. Needs git with the tags fetched, and npx.
+# deploy. What's been tried on which grandMA3 (docs/compatibility) is added to
+# each that has it. Needs git with the tags fetched, npx and python3.
 #
 #   scripts/build_docs.sh [site]
+#
+# To see the docs as they are here, committed or not, as one page:
+#
+#   scripts/build_docs.sh --here [site]
 set -euo pipefail
 
+here=
+if [ "${1:-}" = --here ]; then here=yes; shift; fi
 out=${1:-site}
 redocly=(npx --yes @redocly/cli@2)
 work=$(mktemp -d)
@@ -83,19 +90,28 @@ head_tags() {
 EOF
 }
 
-# Builds one: $1 the git revision its spec is from, $2 the folder under $out
+# Builds one: $1 the git revision its spec is from (or 'here', the files as
+# they are), $2 the folder under $out
 # ('' for the top), $3 its line, $4 the way up, $5 its title, $6 its
 # canonical address, $7 its version, $8 'noindex' to keep it out of search.
 build() {
   local revision=$1 folder=$2 line=$3 up=$4 title=$5 canonical=$6 version=$7 robots=${8:-}
   local dir="$out${folder:+/$folder}"
   mkdir -p "$dir"
-  git show "$revision:docs/openapi.yaml" > "$work/openapi.yaml"
+  rm -rf "$work/docs"
+  if [ "$revision" = here ]; then
+    mkdir -p "$work/docs"
+    cp -R docs/openapi.yaml docs/compatibility "$work/docs/"
+  else
+    git archive "$revision" docs | tar x -C "$work"
+  fi
+  cp "$work/docs/openapi.yaml" "$work/openapi.yaml"
   # The line goes first in info.description, a block that starts
   # `  description: |`.
   awk -v line="    $line" '{ print } /^  description: \|$/ && !done { print line; print ""; done = 1 }' \
     "$work/openapi.yaml" > "$work/page.yaml"
   grep -qF -- "$line" "$work/page.yaml" || { echo "No info.description in $revision's spec to put the versions in"; exit 1; }
+  if [ -d "$work/docs/compatibility" ]; then python3 scripts/add_compatibility.py "$work/page.yaml" "$work/docs/compatibility"; fi
   "${redocly[@]}" build-docs "$work/page.yaml" --output "$dir/index.html"
   cp "$work/openapi.yaml" "$dir/openapi.yaml"
   cp assets/logo.svg "$dir/favicon.svg"
@@ -112,6 +128,12 @@ build() {
 
 BASE=${DOCS_URL:-https://garethnunns.github.io/MAson/}
 TAGLINE='A REST API for grandMA3'
+
+if [ -n "$here" ]; then
+  build here '' '**As it is here, not published.**' '' "MAson docs, as they are here - $TAGLINE" "$BASE" '' 'noindex'
+  echo "Built: $out/index.html"
+  exit
+fi
 
 rm -rf "$out"
 if [ -n "$latest" ]; then

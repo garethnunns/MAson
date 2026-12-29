@@ -79,7 +79,7 @@ function M.page(decode)
   local runs = {}
   for _, path in ipairs(lines('ls ' .. FOLDER .. '*.json')) do runs[#runs + 1] = decode(read(path)) end
   local function key(run) return (run.grandMA3:gsub('%d+', function(n) return string.format('%05d', n) end)) end
-  table.sort(runs, function(a, b) return key(a) > key(b) end)
+  table.sort(runs, function(a, b) return key(a) < key(b) end)
 
   local out = { read(FOLDER .. 'intro.md') }
   local function add(text) out[#out + 1] = text .. '\n' end
