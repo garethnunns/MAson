@@ -731,6 +731,15 @@ do
   local told = table.concat(commands, '\n', sent + 1)
   check('changing a cue on 2.4 is one undo, its address written out', once == '1 with 0' and #refused == 2
     and told == 'Set Sequence 21 Cue 1 Part 0 Property "Lock" ""\nSet Sequence 21 Cue 1 Property "Lock" ""', told)
+  -- Where that's known, its own address isn't tried first.
+  local version = Version
+  Version = function() return '2.4.2.2' end
+  refused, sent = {}, #commands
+  once = steps('PATCH', '/api/v1/sequences/21/cues/1', '{"name": "z", "inFade": 1, "note": "w"}')
+  told = table.concat(commands, '\n', sent + 1)
+  check('and on 2.4 only written out', once == '1 with 0' and #refused == 0
+    and told == 'Set Sequence 21 Cue 1 Part 0 Property "Lock" ""\nSet Sequence 21 Cue 1 Property "Lock" ""', told)
+  Version = version
   Cmd = cmd
   check('nor is a refused request', steps('POST', '/api/v1/sequences/21/cues', '{"number": 1}') == '0 with 0')
   check('one that fails part way is closed', (function()
@@ -969,6 +978,37 @@ Cmd = function() return 'Illegal Command' end
 status, body = T.answer('POST', '/api/v1/macros/3/go')
 check('a command grandMA3 refuses is 400', status == 400 and body.error:find('Illegal Command', 1, true), json(body))
 Cmd = realCmd
+
+-- Views: windows on displays, called with a command.
+do
+  local function window(name, display, x, y, w, h) return obj('ViewWidget', { NAME = name, DISPLAY = tostring(display), X = tostring(x), Y = tostring(y), W = tostring(w), H = tostring(h) }) end
+  local stored = obj('Views', { NAME = 'Views', NO = 4 }, {
+    obj('View', { NAME = 'Busking', NO = 3, NOTE = '' }, { window('WindowGroupPool', 2, 0, 0, 36, 20), window('WindowClock', 1, 10, 4, 7, 6) }),
+    obj('View', { NAME = 'Empty', NO = 8, NOTE = '' }),
+  })
+  local profileBefore, allowedBefore = CurrentProfile, T.state.allowed
+  CurrentProfile = function() return { Views = stored } end
+  T.state.allowed = { read = true }
+  local code, got = T.answer('GET', '/api/v1/views')
+  check('views: the list', code == 200 and #got.views == 2 and got.views[1].no == 3 and got.views[1].name == 'Busking' and got.views[1].windowCount == 2
+    and got.views[1].displays[1] == 1 and got.views[1].displays[2] == 2 and got.views[1].windows == nil and #got.views[2].displays == 0, json(got))
+  code, got = T.answer('GET', '/api/v1/views/3')
+  check('views: one, with its windows', code == 200 and got.windows[1].type == 'GroupPool' and got.windows[1].display == 2 and got.windows[1].width == 18
+    and got.windows[1].height == 10 and got.windows[2].no == 2 and got.windows[2].x == 5 and got.windows[2].width == 3.5, json(got))
+  check('views: not there', T.answer('GET', '/api/v1/views/4') == 404)
+  check('views: calling one needs updating allowed', T.answer('POST', '/api/v1/views/3/call') == 403)
+  T.state.allowed = { read = true, update = true }
+  local from = #undos
+  code, got = T.answer('POST', '/api/v1/views/3/call')
+  check('views: calling one', code == 200 and commands[#commands] == 'Call View 3' and got.command == 'Call View 3', json(got))
+  check('views: is one undo, closed', #undos == from + 1 and undos[#undos].closed)
+  code = T.answer('POST', '/api/v1/views/3/call', '{"display":2}')
+  check('views: on a display', code == 200 and commands[#commands] == 'Call View 3 /Screen "2"', commands[#commands])
+  local sent = #commands
+  for _, display in ipairs({ '0', '8', '1.5', '"1"' }) do check('views: a wrong display is refused, ' .. display, T.answer('POST', '/api/v1/views/3/call', '{"display":' .. display .. '}') == 400) end
+  check('views: nor is one not there called', T.answer('POST', '/api/v1/views/4/call') == 404 and #commands == sent)
+  CurrentProfile, T.state.allowed = profileBefore, allowedBefore
+end
 
 -- Layouts: elements placed on a canvas, each for something in the show.
 do

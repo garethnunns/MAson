@@ -17,7 +17,7 @@ local componentHandle = select(4, ...)
 --
 -- All routes are under /api/v1. See README.md for each.
 
-local PLUGIN_VERSION = "0.6.0"
+local PLUGIN_VERSION = "0.7.0"
 local API_VERSION = 1
 local DEFAULT_PORT = 8089
 local SUPPORT = "https://github.com/garethnunns/mason"
@@ -277,8 +277,21 @@ function Undo.keep(object)
     if Undo.adding then return end
     local ok, address = pcall(function() return object:ToAddr() end)
     if not ok or type(address) ~= 'string' or not address:find('^%a+ [%d%.]+$') then return end
-    if Undo.remember(address) ~= 'Illegal object' then return end
-    for _, longer in ipairs(Undo.cueAddresses(object, address)) do Undo.remember(longer) end
+    -- Not tried first where it's known to be refused, as that's written in red
+    -- in the System Monitor.
+    local longer = Undo.refusesCues() and Undo.cueAddresses(object, address) or {}
+    if #longer == 0 then
+        if Undo.remember(address) ~= 'Illegal object' then return end
+        longer = Undo.cueAddresses(object, address)
+    end
+    for _, written in ipairs(longer) do Undo.remember(written) end
+end
+
+-- Whether this grandMA3 is one that refuses a cue's own address: before 2.5.
+function Undo.refusesCues()
+    local ok, major, minor = pcall(function() return tostring(Version()):match('^(%d+)%.(%d+)') end)
+    major, minor = ok and tonumber(major), ok and tonumber(minor)
+    return major and minor and (major < 2 or (major == 2 and minor < 5)) or false
 end
 
 -- Answers what grandMA3 did, or nil if it has been told of this one already.
@@ -1934,8 +1947,9 @@ local function commandAddr(object)
     error({ status = 400, message = 'Could not address ' .. tostring(nativeAddr(object)) .. ' on the command line' }, 0)
 end
 
-local function runCommand(command)
-    local ok, result = pcall(Cmd, command)
+local function runCommand(command, undo)
+    local ok, result
+    if undo then ok, result = pcall(Cmd, command, undo) else ok, result = pcall(Cmd, command) end
     result = tostring(result)
     -- grandMA3 2.5 answers `OK`.
     if not ok or result:upper() ~= 'OK' then
@@ -3343,6 +3357,74 @@ local function deleteElement(no, elementNo)
     return { deleted = described }
 end
 
+-- Views ----------------------------------------------------------------------
+--
+-- The views of the user profile the plugin runs in. A view's children are its
+-- windows, each with the display it was stored on, and its place and size in
+-- halves of a pool item's square.
+
+local VIEW_DISPLAYS = 7
+
+local function viewPool() return CurrentProfile().Views end
+
+local function describeWindow(window, place)
+    local function squares(name)
+        local value = tonumber(displayProp(window, name) or '')
+        return value and value / 2
+    end
+    return {
+        no = place,
+        type = (tostring(cleanName(prop(window, 'name'))):gsub('^Window', '')),
+        display = tonumber(displayProp(window, 'Display') or ''),
+        x = squares('X'), y = squares('Y'), width = squares('W'), height = squares('H'),
+    }
+end
+
+local function viewItem(object, windows)
+    local item, used = poolItem(object, showHref(viewPool())), {}
+    item.windowCount, item.displays = #windows, array()
+    for _, window in ipairs(windows) do
+        local display = tonumber(displayProp(window, 'Display') or '')
+        if display and not used[display] then
+            used[display] = true
+            item.displays[#item.displays + 1] = display
+        end
+    end
+    table.sort(item.displays)
+    return item
+end
+
+local function views()
+    local list = array()
+    for _, object in ipairs(children(viewPool())) do list[#list + 1] = viewItem(object, children(object)) end
+    return { views = list }
+end
+
+local function view(no)
+    local object = findIn(viewPool(), no, 'view')
+    local windows = children(object)
+    local item = viewItem(object, windows)
+    item.windows = array()
+    for place, window in ipairs(windows) do item.windows[place] = describeWindow(window, place) end
+    return item
+end
+
+-- Shows a view, on the displays it was stored on or the one asked for. That's
+-- checked here, as grandMA3 passes over a display there isn't.
+local function callView(no, body)
+    findIn(viewPool(), no, 'view')
+    local display = body and body.display
+    if display ~= nil and (type(display) ~= 'number' or display % 1 ~= 0 or display < 1 or display > VIEW_DISPLAYS) then
+        bad('display must be a whole number, 1 to ' .. VIEW_DISPLAYS)
+    end
+    local command = 'Call View ' .. tonumber(no)
+    if display then command = command .. string.format(' /Screen "%d"', display) end
+    return runCommand(command, Undo.handle())
+end
+
+    Menus.views = views
+    Menus.view = view
+    Menus.callView = callView
     Menus.describeSection = describeSection
     Menus.updateSection = updateSection
     Menus.createItem = createItem
@@ -3508,6 +3590,9 @@ local routes = {
     { 'GET', '^/api/v1/layouts/(%d+)/elements/(%d+)$', 'read', function(_, _, no, element) return Menus.layoutElement(no, element) end },
     { 'PATCH', '^/api/v1/layouts/(%d+)/elements/(%d+)$', 'update', function(_, body, no, element) return Menus.updateElement(no, element, body) end },
     { 'DELETE', '^/api/v1/layouts/(%d+)/elements/(%d+)$', 'delete', function(_, _, no, element) return Menus.deleteElement(no, element) end },
+    { 'GET', '^/api/v1/views$', 'read', function() return Menus.views() end },
+    { 'GET', '^/api/v1/views/(%d+)$', 'read', function(_, _, no) return Menus.view(no) end },
+    { 'POST', '^/api/v1/views/(%d+)/call$', 'update', function(_, body, no) return Menus.callView(no, body) end },
     { 'GET', '^/api/v1/presets$', 'read', function() return presetPools() end },
     { 'GET', '^/api/v1/presets/([^/]+)$', 'read', function(_, _, which) return presets(urlDecode(which)) end },
     { 'GET', '^/api/v1/pages$', 'read', function() return pages() end },

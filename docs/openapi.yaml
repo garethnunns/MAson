@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MAson
-  version: 0.6.0
+  version: 0.7.0
   summary: A REST API for grandMA3, serving the show over plain HTTP and JSON.
   description: |
     A grandMA3 plugin that serves the show over plain HTTP, so other programs can read it and, once allowed, change it.
@@ -57,6 +57,8 @@ tags:
       An element's `x`, `y` is its bottom left corner and `y` goes up, where a web page's goes down.
       Its `no` is its place in the layout, so deleting one moves those after it down.
       A request that changes or adds several is one Oops.
+  - name: Views
+    description: The views of the user profile the plugin runs in, the windows in each, and calling one to a display.
   - name: Media
     description: >-
       Images, gobos, symbols, videos, sounds and meshes: what each file is and where it came from.
@@ -1188,6 +1190,65 @@ paths:
                 type: object
                 properties:
                   deleted: { $ref: '#/components/schemas/LayoutElement' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/NotAllowed' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /views:
+    get:
+      tags: [Views]
+      operationId: listViews
+      summary: All views
+      description: 'The views of the user profile the plugin runs in.'
+      responses:
+        '200':
+          description: The views
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  views:
+                    type: array
+                    description: 'All views, in pool order.'
+                    items: { $ref: '#/components/schemas/ViewSummary' }
+  /views/{no}:
+    get:
+      tags: [Views]
+      operationId: getView
+      summary: One view, with its windows
+      parameters:
+        - $ref: '#/components/parameters/no'
+      responses:
+        '200':
+          description: The view
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/View' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /views/{no}/call:
+    post:
+      tags: [Views]
+      operationId: callView
+      summary: Show it
+      description: 'Needs updating allowed, as it takes the place of what''s on the display. Runs `Call View <no>`, which shows it on the displays it was stored on, or on the one sent. It''s one Oops, which puts back what was there.'
+      parameters:
+        - $ref: '#/components/parameters/no'
+      requestBody:
+        required: false
+        description: Which display to show it on.
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                display: { type: integer, minimum: 1, maximum: 7, description: 'The display, 1 to 7. Left out, it goes where it was stored.', example: 1 }
+      responses:
+        '200':
+          description: 'The command it ran, and what grandMA3 said'
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Ran' }
+              example: { command: 'Call View 3 /Screen "1"', result: OK }
         '400': { $ref: '#/components/responses/BadRequest' }
         '403': { $ref: '#/components/responses/NotAllowed' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -3545,6 +3606,39 @@ components:
           description: 'Its note, left out if it has none.'
           example: Opener
 
+    ViewSummary:
+      description: 'A view, without its windows.'
+      allOf:
+        - $ref: '#/components/schemas/PoolItem'
+        - type: object
+          properties:
+            windowCount: { type: integer, description: 'How many windows it has.', example: 3 }
+            displays:
+              type: array
+              description: 'The displays it was stored on, 1 to 7.'
+              items: { type: integer }
+              example: [1, 2]
+    View:
+      description: 'A view and its windows.'
+      allOf:
+        - $ref: '#/components/schemas/ViewSummary'
+        - type: object
+          properties:
+            windows:
+              type: array
+              description: 'Its windows, in order.'
+              items: { $ref: '#/components/schemas/ViewWindow' }
+    ViewWindow:
+      type: object
+      description: 'A window in a view. Places and sizes are in pool item squares, and can be halves.'
+      properties:
+        no: { type: integer, description: 'Its place in the view, from 1.', example: 1 }
+        type: { type: string, description: 'Which window it is: grandMA3''s own name for it, without `Window` in front.', example: SequencePool }
+        display: { type: integer, description: 'The display it was stored on.', example: 1 }
+        x: { type: number, description: 'How far across its left edge is.', example: 0 }
+        y: { type: number, description: 'How far down its top edge is.', example: 0 }
+        width: { type: number, description: 'How wide it is.', example: 18 }
+        height: { type: number, description: 'How high it is.', example: 10 }
     LayoutSummary:
       description: 'A layout, without its elements.'
       allOf:

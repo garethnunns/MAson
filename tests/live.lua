@@ -188,6 +188,10 @@ local macros = get('/macros', { macros = { list = poolItem({ lineCount = 'number
 if macros and macros.macros[1] then
   get('/macros/' .. macros.macros[1].no, poolItem({ lines = { list = { no = 'number?', command = 'string?', enabled = 'boolean?' } } }))
 else skip('GET /macros/<no>: no macros') end
+local views = get('/views', { views = { list = poolItem({ windowCount = 'number' }) } })
+if views and views.views[1] then
+  get('/views/' .. views.views[1].no, poolItem({ windowCount = 'number', windows = { list = { no = 'number', type = 'string', x = 'number', y = 'number', width = 'number', height = 'number' } } }))
+else skip('GET /views/<no>: no views') end
 local LAYOUT_ELEMENT = { no = 'number', href = 'string', x = 'number', y = 'number', width = 'number', height = 'number', action = 'string?', customText = 'string?',
   borderColor = 'string?', target = opt({ class = 'string', name = 'string?', address = 'string?' }), visibility = { element = 'boolean', bar = 'boolean' } }
 local layouts = get('/layouts', { layouts = { list = poolItem({ elementCount = 'number', width = 'number', height = 'number' }) } })
@@ -530,6 +534,17 @@ if playbackToo then
         change('PATCH', '/inout/psn/' .. added.no, { name = 'MAson again' }, nil, function(p) return p.name == 'MAson again' end)
         change('DELETE', '/inout/psn/' .. added.no, nil, nil, function(d) return d.deleted ~= nil end)
       end
+
+      -- What's on display 1 stored as a view and called again, so the screen stays as it is.
+      if free('/views', 'views') then
+        command('Store View 9001 /Screen "1" /NoConfirm')
+        change('POST', '/views/9001/call', { display = 1 }, nil, function(b) return b.result:upper() == 'OK' end)
+        report(request('POST', '/views/9001/call', { display = 9 }) == 400, 'a display there isn\'t is refused')
+        command('Oops /NoConfirm')
+        report(not free('/views', 'views'), 'Oops undoes the call, not what came before it')
+        command('Delete View 9001 /NoConfirm')
+        report(free('/views', 'views'), 'the test view is deleted')
+      else skip('views: 9001 is taken') end
 
       -- A layout of its own, with elements for the test sequence.
       if free('/layouts', 'layouts') then

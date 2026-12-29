@@ -13,7 +13,7 @@ A grandMA3 plugin that serves the show data over plain HTTP, so other programs c
 
 - **Reading is always allowed**; **creating, updating, deleting and playback are each off** until allowed on the console. A command line, loading a show and joining a session need creating, updating and deleting.
 - What a request adds, changes or deletes is one Oops on the console.
-- Covers the show's pools, playback and patch, and the Network, In & Out, DMX Protocols and Backup menus.
+- Covers the show's pools, playback, patch and views, and the Network, In & Out, DMX Protocols and Backup menus.
 - Plain HTTP and JSON, with CORS open, so a web page can ask it as well as a script.
 - Tested on grandMA3 onPC 2.2.1.1, 2.2.5.2, 2.3.2, 2.4.2.2, 2.5.1 and 2.5.1.1: [what's been tried on each](docs/compatibility.md).
 
@@ -42,7 +42,9 @@ The first time it starts in a show it adds its logo: an Image and an Appearance 
 
 The [API docs](https://garethnunns.github.io/MAson/) have all the routes, what each takes and what it answers, with examples, for the latest release. Each release has its own, at [`/0.2.0/`](https://garethnunns.github.io/MAson/0.2.0/) and so on, and what the next one will have is at [`/main/`](https://garethnunns.github.io/MAson/main/). [`docs/openapi.yaml`](docs/openapi.yaml) is the same as an OpenAPI 3.1 spec, for generating a client or trying it in Postman or Insomnia; each release has its own attached.
 
-Everything is under `/api/v1`. Errors come back as `{"error": "..."}` with a status: 400 for a request it can't read, 403 for what isn't allowed, 404 for what isn't there. A 500 is the plugin going wrong: it has a `report` link to [the issues](https://github.com/garethnunns/mason/issues), where it's worth saying so, and is written in red to grandMA3's command line history, with that link. Tick **Log requests to the System Monitor** in the plugin's window to have all requests written there too.
+Everything is under `/api/v1`. Errors come back as `{"error": "..."}` with a status: 400 for a request it can't read, 403 for what isn't allowed, 404 for what isn't there. A 500 is the plugin going wrong: it has a `report` link to [the issues](https://github.com/garethnunns/mason/issues), where it's worth saying so, and is written in red to grandMA3's command line history, with that link. Tick **Log requests to the System Monitor** in the plugin's window to have all requests written there too:
+
+![grandMA3's System Monitor with MAson's requests in it: each one's method, path, status and time taken, and why if it was refused](docs/screenshots/system-monitor.png)
 
 | Route | Needs | What it answers |
 |---|---|---|
@@ -85,6 +87,9 @@ Everything is under `/api/v1`. Errors come back as `{"error": "..."}` with a sta
 | [`GET /layouts/<no>/elements/<element>`](https://garethnunns.github.io/MAson/#/layouts/getlayoutelement) | read | One element |
 | [`PATCH /layouts/<no>/elements/<element>`](https://garethnunns.github.io/MAson/#/layouts/updatelayoutelement) | update | Changes it: any of its fields but `no` and `href`. `target` and `appearance` are sent as addresses (`"Sequence 7"`), or `""` for none |
 | [`DELETE /layouts/<no>/elements/<element>`](https://garethnunns.github.io/MAson/#/layouts/deletelayoutelement) | delete | Deletes it, and answers what it was. The numbers after it move down one |
+| [`GET /views`](https://garethnunns.github.io/MAson/#/views/listviews) | read | All views of the user profile the plugin runs in: `no`, `name`, `href`, `appearance`, `note`, `windowCount` and the `displays` it was stored on |
+| [`GET /views/<no>`](https://garethnunns.github.io/MAson/#/views/getview) | read | One view, with its `windows`: each one's `no`, `type` (`SequencePool`, `SystemMonitor`), `display`, and `x`, `y`, `width` and `height` in pool item squares |
+| [`POST /views/<no>/call`](https://garethnunns.github.io/MAson/#/views/callview) | update | Shows it on the displays it was stored on, or on one, `{"display": 1}`, in place of what's there |
 | [`GET /presets`](https://garethnunns.github.io/MAson/#/pools/listpresetpools) | read | All preset pools (Dimmer, Position, Color and so on): `no`, `name`, `href`, `count` |
 | [`GET /presets/<pool>`](https://garethnunns.github.io/MAson/#/pools/getpresetpool) | read | One preset pool, by number or name (`/presets/4`, `/presets/Color`), with its `presets` |
 | [`GET /pages`](https://garethnunns.github.io/MAson/#/playback/listpages) | read | All pages: `no`, `name`, `href`, `executorCount` |
