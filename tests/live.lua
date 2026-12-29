@@ -2,7 +2,7 @@
 -- has the shape it should, and how long it took. For trying a new version
 -- of grandMA3: start the plugin in any show, then
 --
---   lua5.4 tests/live.lua [http://127.0.0.1:8089] [--playback]
+--   lua5.4 tests/live.lua [http://127.0.0.1:8089] [--playback] [--record]
 --
 -- It only reads. A change is only asked for when it isn't allowed, to check
 -- it's refused: nothing in the show changes. With --playback, and only in
@@ -10,6 +10,8 @@
 -- executor page, a timer, a macro and a timecode, all numbered 9001, plays
 -- each through its routes, checks what changed, and deletes them; and adds,
 -- changes and deletes an OSC line, a DMX remote and an Art-Net line.
+-- --record keeps what worked for docs/compatibility.md: use it with
+-- --playback, so the routes that change things are in it too.
 -- Numbers for the routes that read one thing are taken from the show's own
 -- lists, and a route whose list is empty in this show is skipped, and says so.
 --
@@ -18,8 +20,8 @@
 
 -- 127.0.0.1 rather than localhost: on Windows, curl tries localhost's IPv6
 -- address first, and every answer looks 200 ms slower.
-local url, playbackToo = 'http://127.0.0.1:8089', false
-for _, a in ipairs(arg) do if a == '--playback' then playbackToo = true else url = a end end
+local url, playbackToo, recording = 'http://127.0.0.1:8089', false, false
+for _, a in ipairs(arg) do if a == '--playback' then playbackToo = true elseif a == '--record' then recording = true else url = a end end
 local base = url:gsub('/+$', '') .. '/api/v1'
 -- The README's yardstick: the whole patch of 640 fixtures in 0.66 s.
 local SLOW_MS = 660
@@ -30,7 +32,9 @@ assert(loadfile('plugin/MAson.lua'))('MAson')
 local decode = MAsonTest.decode
 
 local failures, skipped, slow = 0, 0, {}
+local results = {}
 local function report(ok, name, detail)
+  results[#results + 1] = { name = name, ok = ok and true or false }
   if ok then print('ok   ' .. name) else failures = failures + 1; print('FAIL ' .. name .. (detail and (': ' .. detail) or '')) end
 end
 
@@ -289,7 +293,9 @@ if playbackToo then
         'Label Sequence 9001 "MAson test"', 'Store Timer 9001 /NoConfirm', 'Store Macro 9001 /NoConfirm',
         'Store Timecode 9001 /NoConfirm', 'Store Page 9001 /NoConfirm', 'Assign Sequence 9001 At Page 9001.101',
       }) do command(text) end
-      request('PATCH', '/show/DataPool/Timecodes/9001', { properties = { Duration = '1m' } })
+      report(select(2, request('GET', '/timecodes/9001')) ~= nil, 'POST /command')
+      local lengthened = request('PATCH', '/show/DataPool/Timecodes/9001', { properties = { Duration = '1m' } })
+      report(lengthened == 200, 'PATCH /show/DataPool/Timecodes/9001', 'answered ' .. lengthened)
 
       -- grandMA3 acts once a request is answered, so what changed is read
       -- in the requests after, a few times over until it shows.
@@ -380,7 +386,18 @@ if playbackToo then
       change('PATCH', '/sequences/9001/cues/2', { inFade = 2.5, outDelay = 0.5, note = 'API' }, nil,
         function(c) return near(c.inFade, 2.5) and near(c.outDelay, 0.5) and c.note == 'API' end)
       change('PATCH', '/sequences/9001/cues/2/parts/0', { inDelay = 1 }, nil, function(p) return near(p.inDelay, 1) end)
-      -- A new timecode has no tracks, so a marker is added to the first
+      -- A new timecode is given a track for a sequence, then events. What
+      -- grandMA3 adds to the track itself is there by the next request.
+      local newTrack = change('POST', '/timecodes/9001/tracks', { sequence = N }, nil, function(t) return t.key and t.target.no == N end)
+      if newTrack and newTrack.key then
+        local path = '/timecodes/9001/tracks/' .. newTrack.key .. '/events'
+        for n = 1, 2 do
+          change('POST', path, { timeSeconds = n * 4.5, cue = n }, '(the first ' .. n .. ')', function(e) return near(e.timeSeconds, n * 4.5) and e.cue and e.cue.number == n end)
+        end
+        local _, listed = request('GET', path)
+        report(listed and listed.events and #listed.events == 2, 'a new timecode\'s events are listed')
+      end
+      -- A new timecode has no marker track until it has a group, so a marker is added to the first
       -- timecode that has a marker track, and deleted again.
       local _, all = request('GET', '/timecodes')
       local markerTrack, markerTimecode
@@ -432,4 +449,8 @@ end
 print('')
 for _, line in ipairs(slow) do print('slow ' .. line) end
 print(string.format('%s; %d skipped, %d slower than %d ms', failures > 0 and (failures .. ' failed') or 'all passed', skipped, #slow, SLOW_MS))
+if recording and info then
+  dofile('tests/compatibility.lua').record(info, results, MAsonTest.encode, decode)
+  print('kept for docs/compatibility.md')
+end
 if failures > 0 then os.exit(1) end

@@ -46,9 +46,9 @@ end
 function Object:AddrNative() return self:Addr() end
 -- A new child is numbered after the last, as grandMA3 numbers an OSC line
 -- or a remote, and takes the choices its list gives.
-function Object:Acquire()
+function Object:Acquire(class)
   local kids = rawget(self, '_kids')
-  local o = obj(rawget(self, '_childClass') or 'Child', { NAME = 'new', NO = #kids + 1 })
+  local o = obj(class or rawget(self, '_childClass') or (rawget(self, '_class') == 'TimeRange' and 'SubTrack') or 'Child', { NAME = 'new', NO = #kids + 1 })
   rawset(o, '_choices', rawget(self, '_childChoices'))
   kids[#kids + 1] = o; rawset(o, '_parent', self); rawset(o, '_index', #kids); return o
 end
@@ -176,8 +176,10 @@ local track = obj('Track', { NAME = 'Song - Sequence', NO = 1, TARGET = running 
     }),
   }),
 }, { target = running })
+local emptyTrack = obj('Track', { NAME = 'Empty', NO = 2, TARGET = running }, { obj('TimeRange', { NAME = 'TimeRange 1', NO = 1 }) }, { target = running })
+local trackGroup = obj('TrackGroup', { NAME = 'TRACK', NO = 1 }, { obj('MarkerTrack', { NAME = 'Marker', NO = 0 }, { obj('Marker', { NAME = 'Chorus', START = '30.000000', DURATION = 4.0 }), obj('Marker', { NAME = 'Point', START = '50.000000', DURATION = 4976035000.0 }) }), track, emptyTrack })
 local timecode = obj('Timecode', { NAME = 'Song', NO = 5, RAWOFFSETTCSLOT = 16777216 * 10, FRAMEREADOUT = 'S1<30 fps>', CURSOR = '1m2:15' }, {
-  obj('TrackGroup', { NAME = 'TRACK', NO = 1 }, { obj('MarkerTrack', { NAME = 'Marker', NO = 0 }, { obj('Marker', { NAME = 'Chorus', START = '30.000000', DURATION = 4.0 }), obj('Marker', { NAME = 'Point', START = '50.000000', DURATION = 4976035000.0 }) }), track }),
+  trackGroup,
 })
 local timecodesPool = obj('Timecodes', { NAME = 'Timecodes', NO = 15 }, { timecode })
 
@@ -470,11 +472,11 @@ check('timecodes lists them, with the one selected', status == 200 and body.sele
 check('a timecode says where its cursor is', tc.cursor == '1m2:15' and tc.cursorSeconds == 62.5, json(tc))
 check('a timecode\'s offset in seconds', tc.offsetSeconds == 10 and tc.frameReadout == 'S1<30 fps>', json(tc))
 local tracks = tc.tracks or {}
-check('a timecode\'s tracks, keyed by group and track', #tracks == 2 and tracks[1].key == '1.1' and tracks[2].key == '1.2' and tracks[1].target == nil, json(tracks))
+check('a timecode\'s tracks, keyed by group and track', #tracks == 3 and tracks[1].key == '1.1' and tracks[2].key == '1.2' and tracks[1].target == nil, json(tracks))
 check('a track\'s target, events and cues', tracks[2] and tracks[2].target.no == 7 and tracks[2].target.href == '/api/v1/show/DataPools/1/Sequences/7'
   and tracks[2].eventCount == 3 and tracks[2].cueCount == 2, json(tracks[2]))
 status, body = T.answer('GET', '/api/v1/timecodes/5')
-check('one timecode', status == 200 and body.no == 5 and #body.tracks == 2, json(body))
+check('one timecode', status == 200 and body.no == 5 and #body.tracks == 3, json(body))
 status, body = T.answer('GET', '/api/v1/timecodes/5/tracks/1.2/events')
 local ev = body.events or {}
 check('a track\'s events, in time order', status == 200 and #ev == 3 and ev[1].timeSeconds == 0.5 and ev[2].timeSeconds == 12.5 and ev[3].timeSeconds == 20, json(body))
@@ -513,6 +515,19 @@ status, body = T.answer('PATCH', '/api/v1/timecodes/5/tracks/1.2/events/9.9.9', 
 check('an unknown event is 404', status == 404, json(body))
 status, body = T.answer('POST', '/api/v1/timecodes/5/tracks/1.2/events', '{"timeSeconds": 30, "cue": 1.5}')
 check('an event is added to the first sub-track', status == 200 and body.id == '1.1.4' and body.timeSeconds == 30 and body.cue.number == 1.5, json(body))
+status, body = T.answer('POST', '/api/v1/timecodes/5/tracks/1.3/events', '{"timeSeconds": 8, "cue": 1.5}')
+check('a track with no events yet takes one, in a sub-track that can fire cues', status == 200 and body.timeSeconds == 8 and body.cue.number == 1.5
+  and emptyTrack._kids[1]._kids[1]._class == 'CmdSubTrack', json(body))
+status, body = T.answer('POST', '/api/v1/show/DataPools/1/Timecodes/5/1/2/1')
+check('a time range is never given a plain SubTrack, which crashes grandMA3', status == 200 and body.object.class == 'CmdSubTrack', json(body))
+rawset(trackGroup, '_childClass', 'Track')
+status, body = T.answer('POST', '/api/v1/timecodes/5/tracks', '{"sequence": 7}')
+check('a track is added for a sequence', status == 200 and body.key == '1.4' and body.target.no == 7 and trackGroup._kids[4].Target == running, json(body))
+status = T.answer('POST', '/api/v1/timecodes/5/tracks', '{}')
+check('a track needs its sequence', status == 400 and #trackGroup._kids == 4)
+status = T.answer('POST', '/api/v1/timecodes/5/tracks', '{"sequence": 999}')
+check('and one that exists', status == 404 and #trackGroup._kids == 4)
+trackGroup:Delete(4)
 status, body = T.answer('POST', '/api/v1/timecodes/5/tracks/1.2/events', '{"cue": 1.5}')
 check('an event needs its time', status == 400, json(body))
 status, body = T.answer('DELETE', '/api/v1/timecodes/5/tracks/1.2/events/1.1.4')

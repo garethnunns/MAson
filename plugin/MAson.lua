@@ -249,6 +249,14 @@ local function isHandle(value)
     return MAsonTest ~= nil and type(value) == 'table' and value.GetClass ~= nil
 end
 
+-- Adds a child to an object. A time range is told what to add: left to
+-- itself it adds a SubTrack, whose events can't fire cues, and grandMA3
+-- crashes (LEARNINGS.md).
+local function acquire(object)
+    if className(object) == 'TimeRange' then return object:Acquire('CmdSubTrack') end
+    return object:Acquire()
+end
+
 local function addr(object)
     local ok, value = pcall(function() return object:Addr() end)
     if ok then return value end
@@ -1402,14 +1410,6 @@ local function timecodesList()
     return { selectedTimecode = isHandle(selected) and poolNo(selected) or nil, timecodes = list }
 end
 
-local function findTrack(timecode, key)
-    local groupIndex, trackIndex = tostring(key):match('^(%d+)%.(%d+)$')
-    local group = groupIndex and children(timecode)[tonumber(groupIndex)]
-    local track = group and children(group)[tonumber(trackIndex)]
-    if not track then error({ status = 404, message = 'No track ' .. tostring(key) .. ' in timecode ' .. tostring(poolNo(timecode)) }, 0) end
-    return track
-end
-
 -- A marker with no length has a duration of 57595 days: grandMA3's way of
 -- saying none, as it won't take 0.
 local NO_DURATION = 1e8
@@ -1442,7 +1442,11 @@ end
 
 local function findTimecodeTrack(no, key)
     local timecode = findIn(DataPool().Timecodes, no, 'timecode')
-    return timecode, findTrack(timecode, key)
+    local groupIndex, trackIndex = tostring(key):match('^(%d+)%.(%d+)$')
+    local group = groupIndex and children(timecode)[tonumber(groupIndex)]
+    local track = group and children(group)[tonumber(trackIndex)]
+    if not track then error({ status = 404, message = 'No track ' .. tostring(key) .. ' in timecode ' .. tostring(no) }, 0) end
+    return timecode, track
 end
 
 local function timecodeEvents(no, key)
@@ -1519,9 +1523,28 @@ local function answerEvent(object, track)
     return nil
 end
 
--- A new event goes in the track's first sub-track, a new marker in the
--- marker track. A track with no sub-track yet has none to put it in.
-local function addEvent(no, key, body)
+local Events = {}
+
+-- A new track goes in the first track group, which is added if there's none
+-- yet. Its sequence is set as the object: grandMA3 ignores it as text.
+function Events.addTrack(no, body)
+    local timecode = findIn(DataPool().Timecodes, no, 'timecode')
+    if not (body and tonumber(body.sequence)) then
+        error({ status = 400, message = 'sequence is needed: the number of the one it drives' }, 0)
+    end
+    local sequence = findIn(DataPool().Sequences, body.sequence, 'sequence')
+    local group = children(timecode)[1]
+    local ok, track = true, nil
+    if not group then ok, group = pcall(acquire, timecode) end
+    if ok and isHandle(group) then ok, track = pcall(acquire, group) end
+    if not ok or not isHandle(track) then error({ status = 400, message = 'Could not add a track' }, 0) end
+    track.Target = sequence
+    return { key = '1.' .. #children(group), target = ref(sequence) }
+end
+
+-- A new event goes in the track's first sub-track, which is added if it has
+-- none yet, and a new marker in the marker track.
+function Events.add(no, key, body)
     local _, track = findTimecodeTrack(no, key)
     if not (body and body.timeSeconds ~= nil) then
         error({ status = 400, message = 'timeSeconds is needed' }, 0)
@@ -1529,25 +1552,30 @@ local function addEvent(no, key, body)
     local holder = track
     if not isMarkerTrack(track) then
         local timeRange = children(track)[1]
-        holder = timeRange and children(timeRange)[1]
+        if not timeRange then
+            error({ status = 400, message = 'That track has no time range to add an event to' }, 0)
+        end
+        holder = children(timeRange)[1]
         if not holder then
-            error({ status = 400, message = 'That track has no events to add beside yet: record one in grandMA3 first' }, 0)
+            local added
+            added, holder = pcall(acquire, timeRange)
+            if not added or not isHandle(holder) then error({ status = 400, message = 'Could not add a sub-track for the event' }, 0) end
         end
     end
-    local ok, object = pcall(function() return holder:Acquire() end)
+    local ok, object = pcall(acquire, holder)
     if not ok or not isHandle(object) then error({ status = 400, message = 'Could not add an event' }, 0) end
     applyEvent(object, track, body)
     return answerEvent(object, track)
 end
 
-local function updateEvent(no, key, id, body)
+function Events.update(no, key, id, body)
     local _, track = findTimecodeTrack(no, key)
     local entry = findEvent(track, id)
     applyEvent(entry.object, track, body)
     return answerEvent(entry.object, track)
 end
 
-local function deleteEvent(no, key, id)
+function Events.delete(no, key, id)
     local _, track = findTimecodeTrack(no, key)
     local entry = findEvent(track, id)
     local described = answerEvent(entry.object, track)
@@ -2048,7 +2076,7 @@ end
 local function createItem(section, body)
     local holder = sectionList(section, sectionObject(section))
     if not holder then error({ status = 404, message = section.title .. ' has no list to add to' }, 0) end
-    local ok, child = pcall(function() return holder:Acquire() end)
+    local ok, child = pcall(acquire, holder)
     if not ok or not isHandle(child) then bad('Could not add ' .. one(section.what):lower()) end
     local applied, failure = pcall(applyFields, child, section.itemFields, body, one(section.what))
     if not applied then
@@ -2755,12 +2783,13 @@ local routes = {
     end },
     { 'GET', '^/api/v1/timecodes/(%d+)/tracks/(%d+%.%d+)/events$', 'read',
         function(_, _, no, key) return timecodeEvents(no, key) end },
+    { 'POST', '^/api/v1/timecodes/(%d+)/tracks$', 'create', function(_, body, no) return Events.addTrack(no, body) end },
     { 'POST', '^/api/v1/timecodes/(%d+)/tracks/(%d+%.%d+)/events$', 'create',
-        function(_, body, no, key) return addEvent(no, key, body) end },
+        function(_, body, no, key) return Events.add(no, key, body) end },
     { 'PATCH', '^/api/v1/timecodes/(%d+)/tracks/(%d+%.%d+)/events/([%d%.]+)$', 'update',
-        function(_, body, no, key, id) return updateEvent(no, key, id, body) end },
+        function(_, body, no, key, id) return Events.update(no, key, id, body) end },
     { 'DELETE', '^/api/v1/timecodes/(%d+)/tracks/(%d+%.%d+)/events/([%d%.]+)$', 'delete',
-        function(_, _, no, key, id) return deleteEvent(no, key, id) end },
+        function(_, _, no, key, id) return Events.delete(no, key, id) end },
     { 'PATCH', '^/api/v1/sequences/([%d%.]+)/cues/([%d%.]+)$', 'update',
         function(_, body, no, number) return updateCue(no, number, body) end },
     { 'PATCH', '^/api/v1/sequences/([%d%.]+)/cues/([%d%.]+)/parts/(%d+)$', 'update',
@@ -2865,7 +2894,7 @@ local routes = {
     end },
     { 'POST', '^/api/v1/show(/?.*)$', 'create', function(_, body, rest)
         local object = showObject(rest)
-        local ok, child = pcall(function() return object:Acquire() end)
+        local ok, child = pcall(acquire, object)
         if not ok or not isHandle(child) then
             error({ status = 400, message = 'Could not add a child to ' .. tostring(nativeAddr(object)) }, 0)
         end
@@ -2889,7 +2918,7 @@ local routes = {
     -- Adds a child to the object, with the body's `properties` set on it.
     { 'POST', '^/api/v1/object/children$', 'create', function(query, body)
         local object = resolve(query)
-        local ok, child = pcall(function() return object:Acquire() end)
+        local ok, child = pcall(acquire, object)
         if not ok or not isHandle(child) then
             error({ status = 400, message = 'Could not add a child to ' .. tostring(nativeAddr(object)) }, 0)
         end
@@ -3213,7 +3242,7 @@ local function buildWindow(allowedNow, port, logging)
     end
     text(at.heading, heading, running and themeColour('Global', 'SuccessText') or nil, 10, 0)
     if #lines > 0 then text(at.addresses, table.concat(lines, '\n'), nil, 0, 4) end
-    text(at.note, '(Reading is always allowed. Commands need creating, updating and deleting allowed.)', themeColour('Global', 'LabelText'), 0, 8)
+    text(at.note, 'Running commands needs create, update and delete.', themeColour('Global', 'LabelText'), 0, 8)
     text(at.allowed, 'Allowed requests', nil, 14, 0).Font = 'Medium20'
 
     -- Apply is only there to press once something has changed.
@@ -3327,10 +3356,10 @@ local function buildWindow(allowedNow, port, logging)
         button.Anchors = { left = i - 1, right = i - 1, top = 0, bottom = 0 }
         button.Text = entry[1]
         button.Icon = entry[3]
-        -- Centred, the icon sits under the text: put it to the text's left,
-        -- which moves right as fewer buttons share the row.
+        -- Centred, the icon sits under the text: keep it by the button's left
+        -- edge, clear of the text however wide the window is on this display.
         button.IconAlignmentH = 'Left'
-        button.IconOffsetH = math.floor(100 + (930 / #names - 310) / 2)
+        button.IconOffsetH = 18
         button.Font = entry[4] and 'Medium20' or 'Regular20'
         button.Textshadow = 1
         button.HasHover = 'Yes'
