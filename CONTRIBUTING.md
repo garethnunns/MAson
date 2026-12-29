@@ -25,13 +25,13 @@ To try it in grandMA3, copy `plugin/MAson.lua` and `plugin/MAson.xml` into the p
 - `plugin/MAson.lua` is the whole plugin: the HTTP server, the routes, the JSON, its window and the embedded logo. grandMA3 loads it as one file, so it stays as one file.
 - `plugin/MAson.xml` is what grandMA3 imports. It names the Lua file and holds the plugin's version.
 - `tests/harness.lua` runs the plugin outside grandMA3, against a small stand-in for a show, and checks what each route answers.
-- `tests/live.lua` asks a running plugin every route over HTTP, and checks the shape of each answer and how long it took.
+- `tests/live.lua` asks a running plugin all the routes over HTTP, and checks the shape of each answer and how long it took.
 - `assets/` has the logo, and `scripts/embed_logo.py` writes `assets/logo.png` into the plugin.
 - `.claude/LEARNINGS.md` is what grandMA3 has been seen to do that its documentation doesn't say. Add to it whenever grandMA3 surprises you.
 
 ## The API docs
 
-[`docs/openapi.yaml`](docs/openapi.yaml) is an OpenAPI 3.1 spec of every route. The API docs workflow lints it with [Redocly](https://redocly.com/docs/cli/) and builds it into the [API docs](https://garethnunns.github.io/MAson/) with Redoc, on GitHub Pages, whenever it changes on `main` and once the Release workflow has published a release (on `main`, as only `main` may deploy to Pages). [`scripts/build_docs.sh`](scripts/build_docs.sh) builds every version each time: the latest release at the top, each release from its tag at `/<version>/`, and `main` at `/main/`, each page's intro linking the others, and with its title, description, canonical address and link preview (the share picture) in its metadata, and a sitemap of the releases. A change to it can be tried without Redoc by putting a stand-in `npx` first in the `PATH`. A change to a route changes it, and the README's table, too. Every field and response in it has a description, and every plain value an example that looks like a real answer (made up, not from a real show): `lua5.4 tests/spec.lua` checks, as CI does. A mention of another route or section is a link to it, as `[`GET /info`](#/info/getinfo)`: the Redoc the docs are built with anchors a route as `#/<tag>/<operationId>` and a tag as `#/<tag>`, both in lower case, and the README's table links each route to the same place in the API docs. To check it before pushing: `npx @redocly/cli lint docs/openapi.yaml`, and `npx @redocly/cli build-docs docs/openapi.yaml` writes the page to `redoc-static.html` to look at.
+[`docs/openapi.yaml`](docs/openapi.yaml) is an OpenAPI 3.1 spec of all the routes. The API docs workflow lints it with [Redocly](https://redocly.com/docs/cli/) and builds it into the [API docs](https://garethnunns.github.io/MAson/) with Redoc, on GitHub Pages, whenever it changes on `main` and once the Release workflow has published a release (on `main`, as only `main` may deploy to Pages). [`scripts/build_docs.sh`](scripts/build_docs.sh) builds all the versions each time: the latest release at the top, each release from its tag at `/<version>/`, and `main` at `/main/`, each page's intro linking the others, and with its title, description, canonical address and link preview (the share picture) in its metadata, and a sitemap of the releases. A change to it can be tried without Redoc by putting a stand-in `npx` first in the `PATH`. A change to a route changes it, and the README's table, too. All fields and responses in it have a description, and plain values an example that looks like a real answer (made up, not from a real show): `lua5.4 tests/spec.lua` checks, as CI does. A mention of another route or section is a link to it, as `[`GET /info`](#/info/getinfo)`: the Redoc the docs are built with anchors a route as `#/<tag>/<operationId>` and a tag as `#/<tag>`, both in lower case, and the README's table links each route to the same place in the API docs. To check it before pushing: `npx @redocly/cli lint docs/openapi.yaml`, and `npx @redocly/cli build-docs docs/openapi.yaml` writes the page to `redoc-static.html` to look at.
 
 ## Running the tests
 
@@ -39,7 +39,7 @@ To try it in grandMA3, copy `plugin/MAson.lua` and `plugin/MAson.xml` into the p
 lua5.4 tests/harness.lua
 ```
 
-It prints `ok` or `FAIL` for each check, and exits with an error if any failed. The same runs for every pull request and has to pass.
+It prints `ok` or `FAIL` for each check, and exits with an error if any failed. The same runs for each pull request and has to pass.
 
 Add checks for what you change. If a route needs something from the show that the stand-in doesn't have yet, add it to the fake show in the harness rather than leaving it untested. Then try the change in grandMA3 itself: the stand-in only does what we've told it the console does.
 
@@ -49,9 +49,9 @@ Add checks for what you change. If a route needs something from the show that th
 lua5.4 tests/live.lua [http://127.0.0.1:8089]
 ```
 
-With the plugin imported and started in grandMA3, in any show, this asks it every route over HTTP: run it on each new version of grandMA3 to see nothing has changed under the plugin. It checks each answer has the fields it should, of the right kinds, and names any route slower than the README's yardstick (0.66 s). Numbers for the routes that read one thing come from the show's own lists, so it works with any show; what the show hasn't got is skipped and says so. It only reads, and asks for a change only when that isn't allowed, to see it refused, so the show is left as it was. It needs curl.
+With the plugin imported and started in grandMA3, in any show, this asks it all the routes over HTTP: run it on each new version of grandMA3 to see nothing has changed under the plugin. It checks each answer has the fields it should, of the right kinds, and names any route slower than the README's yardstick (0.66 s). Numbers for the routes that read one thing come from the show's own lists, so it works with any show; what the show hasn't got is skipped and says so. It only reads, and asks for a change only when that isn't allowed, to see it refused, so the show is left as it was. It needs curl.
 
-`--playback` also tries every route that plays something, and checks what changed through the routes that read. Run it only in a throwaway show, with everything allowed in the plugin's window: it stores a sequence (its cues storing whatever's in the programmer), an executor page, a timer, a macro and a timecode, all numbered 9001, plays each, and deletes them. It moves the grand master and puts it back.
+`--playback` also tries the routes that play something, and checks what changed through the routes that read. Run it only in a throwaway show, with everything allowed in the plugin's window: it stores a sequence (its cues storing whatever's in the programmer), an executor page, a timer, a macro and a timecode, all numbered 9001, plays each, and deletes them. It moves the grand master and puts it back.
 
 A new route goes in it as well as in the harness.
 

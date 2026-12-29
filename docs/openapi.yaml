@@ -10,7 +10,7 @@ info:
 
     **Everything is under `/api/v1`**, with CORS open, so a web page can ask it as well as a script. Ask [`GET /info`](#/info/getinfo) first: it says the plugin's version and what's allowed.
 
-    **Each request is answered on grandMA3's own thread**, between its frames, and the console stands still while it's answered. Lua runs slowly inside grandMA3, so the routes that list everything (every sequence, the whole patch) can take a few hundred milliseconds on a big show. Ask for one thing where you can.
+    **Each request is answered on grandMA3's own thread**, between its frames, and the console stands still while it's answered. Lua runs slowly inside grandMA3, so the routes that list everything (all sequences, the whole patch) can take a few hundred milliseconds on a big show. Ask for one thing where you can.
 
     **Numbers are grandMA3's numbers.** A pool item is found by its pool number, not its place: pools hold only what's in them. Cues are by cue number (`1.5`). Times are in seconds, levels from 0 to 100.
 
@@ -44,7 +44,7 @@ tags:
   - name: Info
     description: Which plugin answered, and what it allows.
   - name: Show
-    description: Anything in the show, by path. Every object's `href` is one of these.
+    description: Anything in the show, by path. An object's `href` is one of these.
   - name: Playback
     description: Sequences and their cues, running playbacks and the selected sequence, pages and their executors, and masters.
   - name: Timecodes
@@ -68,7 +68,7 @@ tags:
   - name: Network
     description: The Network menu - this station's MA-Net settings, sessions, stations and interfaces. Joining or leaving a session needs creating, updating and deleting allowed.
   - name: InOut
-    description: The In & Out menu - OSC, PSN, MVR-xchange, and the DMX, MIDI and DC remotes. Every change is read back, and one grandMA3 doesn't take is a 400.
+    description: The In & Out menu - OSC, PSN, MVR-xchange, and the DMX, MIDI and DC remotes. Each change is read back, and one grandMA3 doesn't take is a 400.
   - name: DMXProtocols
     description: The DMX Protocols menu - Art-Net and sACN, their lines and the nodes they've found.
   - name: Backup
@@ -233,7 +233,7 @@ paths:
     get:
       tags: [Playback]
       operationId: listSequences
-      summary: Every sequence
+      summary: All sequences
       description: 'Each one''s cue count, whether it''s running, its current cue and fader. Ask for one for its settings and cues.'
       parameters:
         - name: running
@@ -250,7 +250,7 @@ paths:
                 properties:
                   sequences:
                     type: array
-                    description: 'Every sequence, in pool order.'
+                    description: 'All sequences, in pool order.'
                     items: { $ref: '#/components/schemas/Sequence' }
     post:
       tags: [Playback]
@@ -411,7 +411,7 @@ paths:
     get:
       tags: [Playback]
       operationId: listPages
-      summary: Every page
+      summary: All pages
       responses:
         '200':
           description: The pages
@@ -422,7 +422,7 @@ paths:
                 properties:
                   pages:
                     type: array
-                    description: 'Every page, in pool order.'
+                    description: 'All pages, in pool order.'
                     items:
                       allOf:
                         - $ref: '#/components/schemas/PoolItem'
@@ -455,7 +455,7 @@ paths:
     get:
       tags: [Playback]
       operationId: getMasters
-      summary: Every master, by pool
+      summary: All masters, by pool
       responses:
         '200':
           description: Each pool of masters, named in lower case
@@ -476,7 +476,7 @@ paths:
     get:
       tags: [Timecodes]
       operationId: listTimecodes
-      summary: Every timecode show, with its tracks
+      summary: All timecode shows, with their tracks
       description: Tracks only count their events; ask for a track's events with [`/timecodes/{no}/tracks/{key}/events`](#/timecodes/gettrackevents).
       responses:
         '200':
@@ -492,7 +492,7 @@ paths:
                     example: 1
                   timecodes:
                     type: array
-                    description: 'Every timecode show, in pool order.'
+                    description: 'All timecode shows, in pool order.'
                     items: { $ref: '#/components/schemas/Timecode' }
     post:
       tags: [Timecodes]
@@ -756,7 +756,7 @@ paths:
     get:
       tags: [Pools]
       operationId: listAppearances
-      summary: Every appearance, with its colours
+      summary: All appearances, with their colours
       responses:
         '200':
           description: The appearances
@@ -767,13 +767,13 @@ paths:
                 properties:
                   appearances:
                     type: array
-                    description: 'Every appearance, in pool order.'
+                    description: 'All appearances, in pool order.'
                     items: { $ref: '#/components/schemas/Appearance' }
   /macros:
     get:
       tags: [Pools]
       operationId: listMacros
-      summary: Every macro
+      summary: All macros
       responses:
         '200':
           description: The macros
@@ -784,7 +784,7 @@ paths:
                 properties:
                   macros:
                     type: array
-                    description: 'Every macro, in pool order.'
+                    description: 'All macros, in pool order.'
                     items:
                       allOf:
                         - $ref: '#/components/schemas/PoolItem'
@@ -817,7 +817,7 @@ paths:
     get:
       tags: [Pools]
       operationId: listGroups
-      summary: Every group
+      summary: All groups
       responses:
         '200':
           description: The groups
@@ -828,7 +828,7 @@ paths:
                 properties:
                   groups:
                     type: array
-                    description: 'Every group, in pool order.'
+                    description: 'All groups, in pool order.'
                     items:
                       allOf:
                         - $ref: '#/components/schemas/PoolItem'
@@ -886,7 +886,7 @@ paths:
     get:
       tags: [Pools]
       operationId: listPresetPools
-      summary: Every preset pool
+      summary: All preset pools
       responses:
         '200':
           description: The preset pools (Dimmer, Position, Color and so on)
@@ -897,7 +897,7 @@ paths:
                 properties:
                   pools:
                     type: array
-                    description: 'Every preset pool, by number.'
+                    description: 'All preset pools, by number.'
                     items:
                       allOf:
                         - $ref: '#/components/schemas/PoolItem'
@@ -935,7 +935,7 @@ paths:
     get:
       tags: [Pools]
       operationId: listTimers
-      summary: Every timer
+      summary: All timers
       responses:
         '200':
           description: The timers
@@ -946,7 +946,7 @@ paths:
                 properties:
                   timers:
                     type: array
-                    description: 'Every timer, in pool order.'
+                    description: 'All timers, in pool order.'
                     items: { $ref: '#/components/schemas/Timer' }
 
   /sequences/{no}/go:
@@ -1431,7 +1431,7 @@ paths:
     get:
       tags: [Media]
       operationId: listImages
-      summary: Every image
+      summary: All images
       responses:
         '200':
           description: The pool's items; an empty pool is an empty list
@@ -1442,7 +1442,7 @@ paths:
                 properties:
                   images:
                     type: array
-                    description: 'Every item of the pool, in pool order: an empty pool is an empty list.'
+                    description: 'All items of the pool, in pool order: an empty pool is an empty list.'
                     items: { $ref: '#/components/schemas/MediaItem' }
         '404': { $ref: '#/components/responses/NotFound' }
   /images/{no}:
@@ -1464,7 +1464,7 @@ paths:
     get:
       tags: [Media]
       operationId: listGobos
-      summary: Every gobo
+      summary: All gobos
       responses:
         '200':
           description: The pool's items; an empty pool is an empty list
@@ -1475,7 +1475,7 @@ paths:
                 properties:
                   gobos:
                     type: array
-                    description: 'Every item of the pool, in pool order: an empty pool is an empty list.'
+                    description: 'All items of the pool, in pool order: an empty pool is an empty list.'
                     items: { $ref: '#/components/schemas/MediaItem' }
         '404': { $ref: '#/components/responses/NotFound' }
   /gobos/{no}:
@@ -1497,7 +1497,7 @@ paths:
     get:
       tags: [Media]
       operationId: listSymbols
-      summary: Every symbol
+      summary: All symbols
       responses:
         '200':
           description: The pool's items; an empty pool is an empty list
@@ -1508,7 +1508,7 @@ paths:
                 properties:
                   symbols:
                     type: array
-                    description: 'Every item of the pool, in pool order: an empty pool is an empty list.'
+                    description: 'All items of the pool, in pool order: an empty pool is an empty list.'
                     items: { $ref: '#/components/schemas/MediaItem' }
         '404': { $ref: '#/components/responses/NotFound' }
   /symbols/{no}:
@@ -1530,7 +1530,7 @@ paths:
     get:
       tags: [Media]
       operationId: listVideos
-      summary: Every video
+      summary: All videos
       responses:
         '200':
           description: The pool's items; an empty pool is an empty list
@@ -1541,7 +1541,7 @@ paths:
                 properties:
                   videos:
                     type: array
-                    description: 'Every item of the pool, in pool order: an empty pool is an empty list.'
+                    description: 'All items of the pool, in pool order: an empty pool is an empty list.'
                     items: { $ref: '#/components/schemas/MediaItem' }
         '404': { $ref: '#/components/responses/NotFound' }
   /videos/{no}:
@@ -1563,7 +1563,7 @@ paths:
     get:
       tags: [Media]
       operationId: listSounds
-      summary: Every sound
+      summary: All sounds
       responses:
         '200':
           description: The pool's items; an empty pool is an empty list
@@ -1574,7 +1574,7 @@ paths:
                 properties:
                   sounds:
                     type: array
-                    description: 'Every item of the pool, in pool order: an empty pool is an empty list.'
+                    description: 'All items of the pool, in pool order: an empty pool is an empty list.'
                     items: { $ref: '#/components/schemas/MediaItem' }
         '404': { $ref: '#/components/responses/NotFound' }
   /sounds/{no}:
@@ -1596,7 +1596,7 @@ paths:
     get:
       tags: [Media]
       operationId: listMeshes
-      summary: Every mesh
+      summary: All meshes
       responses:
         '200':
           description: The pool's items; an empty pool is an empty list
@@ -1607,7 +1607,7 @@ paths:
                 properties:
                   meshes:
                     type: array
-                    description: 'Every item of the pool, in pool order: an empty pool is an empty list.'
+                    description: 'All items of the pool, in pool order: an empty pool is an empty list.'
                     items: { $ref: '#/components/schemas/MediaItem' }
         '404': { $ref: '#/components/responses/NotFound' }
   /meshes/{no}:
@@ -1629,7 +1629,7 @@ paths:
     get:
       tags: [Patch]
       operationId: getPatch
-      summary: Every fixture of every stage
+      summary: All fixtures on all stages
       description: However it's grouped, but not the subfixtures inside one.
       parameters:
         - name: patched
@@ -1646,13 +1646,13 @@ paths:
                 properties:
                   fixtures:
                     type: array
-                    description: 'Every fixture of every stage, in patch order.'
+                    description: 'All fixtures on all stages, in patch order.'
                     items: { $ref: '#/components/schemas/Fixture' }
   /fixturetypes:
     get:
       tags: [Patch]
       operationId: listFixtureTypes
-      summary: Every fixture type, with its DMX modes
+      summary: All fixture types, with their DMX modes
       responses:
         '200':
           description: The fixture types
@@ -1663,7 +1663,7 @@ paths:
                 properties:
                   fixtureTypes:
                     type: array
-                    description: 'Every fixture type in the patch, by number, each with its modes.'
+                    description: 'All fixture types in the patch, by number, each with its modes.'
                     items: { $ref: '#/components/schemas/FixtureType' }
   /fixturetypes/{no}/modes/{mode}/pixels:
     get:
@@ -1671,7 +1671,7 @@ paths:
       operationId: getModePixels
       summary: Where a DMX mode's pixels are
       description: |
-        Every geometry with colour channels on it is a pixel, and each use of one through a geometry reference is a pixel of its own.
+        Each geometry with colour channels on it is a pixel, and each use of one through a geometry reference is a pixel of its own.
       parameters:
         - $ref: '#/components/parameters/no'
         - name: mode
@@ -1843,7 +1843,7 @@ paths:
       tags: [InOut]
       operationId: getInOut
       summary: 'The In & Out menu'
-      description: 'Every section of the In & Out menu, its settings and how many it has of each: the lists themselves are each section''s own route.'
+      description: 'All sections of the In & Out menu, their settings and how many each has: the lists themselves are each section''s own route.'
       responses:
         '200':
           description: 'Each section'
@@ -2109,7 +2109,7 @@ paths:
     get:
       tags: [InOut]
       operationId: listRemotes
-      summary: 'Every remote'
+      summary: 'All remotes'
       description: 'The DMX, MIDI and DC remotes, each kind''s settings and remotes.'
       responses:
         '200':
@@ -4116,7 +4116,7 @@ components:
               name: { type: string, description: 'Its name and location.', example: 'Summer Tour@Local', readOnly: true }
         stations:
           type: array
-          description: 'Every station in the session, by kind.'
+          description: 'All stations in the session, by kind.'
           items: { $ref: '#/components/schemas/Station' }
         interfaces:
           type: array

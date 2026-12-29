@@ -15,7 +15,7 @@ local componentHandle = select(4, ...)
 -- same without the window. What it allows and its port are kept in the
 -- show's global variables, so it starts the same way next time.
 --
--- Every route is under /api/v1. See README.md for each.
+-- All routes are under /api/v1. See README.md for each.
 
 local PLUGIN_VERSION = "0.5.0"
 local API_VERSION = 1
@@ -68,7 +68,7 @@ local KEYS = {}
 
 -- Everything goes into one buffer, joined once at the end, and the work
 -- for each value is kept small: grandMA3's Lua is slow enough that
--- encoding is most of what a big answer (every sequence, the whole patch)
+-- encoding is most of what a big answer (all sequences, the whole patch)
 -- costs.
 local function encodeInto(buffer, n, value)
     local kind = type(value)
@@ -212,7 +212,7 @@ end
 -- Show data ----------------------------------------------------------------
 
 -- Property reads can throw on objects that don't have the property, so
--- every one goes through here: nil instead of an error.
+-- they all go through here: nil instead of an error.
 local function prop(object, name)
     local ok, value = pcall(function() return object[name] end)
     if ok then return value end
@@ -333,7 +333,7 @@ local function poolNo(object)
     return tonumber(prop(object, 'no')) or tonumber(prop(object, 'index'))
 end
 
--- Every property of an object, as grandMA3 displays it.
+-- All properties of an object, as grandMA3 displays them.
 local function properties(object, only)
     local out = {}
     if only then
@@ -615,7 +615,7 @@ local function describeFixture(fixture, stageName)
     }
 end
 
--- Every fixture of every stage, however deep it is grouped, but not the
+-- All fixtures on all stages, however deep they are grouped, but not the
 -- subfixtures inside one.
 local function patchFixtures(query)
     local onlyPatched = query.patched == '1' or query.patched == 'true'
@@ -696,7 +696,7 @@ local function findFixtureType(no)
     return nil
 end
 
--- Where each pixel of a mode is: every geometry with colour channels on it,
+-- Where each pixel of a mode is: each geometry with colour channels on it,
 -- the offsets of those channels within the fixture (from 1, as in its
 -- footprint), and where it sits. A geometry used through geometry
 -- references (as most pixel fixtures' are) is a pixel for each reference,
@@ -704,7 +704,7 @@ end
 -- reference's grid position.
 local function modePixels(fixtureType, mode)
     -- The colour channels, by the geometry they are on, and the highest
-    -- channel of every geometry, for the footprint.
+    -- channel of each geometry, for the footprint.
     local byGeometry, order = {}, {}
     local highest = {}
     local footprint, bits = 0, 8
@@ -854,7 +854,7 @@ local function faderLevel(object)
     return math.floor(value * 100 + 0.5) / 100
 end
 
--- OffCue (no number) and CueZero (number 0) come first in every sequence:
+-- OffCue (no number) and CueZero (number 0) come first in a sequence:
 -- they are grandMA3's own, not cues anyone wrote. A sequence holds only
 -- cues, so its children's numbers say which they are.
 local function isCue(object)
@@ -932,7 +932,7 @@ local function describeSequence(sequence, withCues, sequencesHref)
         fader = faderLevel(sequence),
     }
     -- Its settings and cues only for one sequence: grandMA3's Lua is slow
-    -- enough that every field of every sequence would hold the console up.
+    -- enough that all fields of all sequences would hold the console up.
     if withCues then
         described.priority = displayProp(sequence, 'Priority')
         described.tracking = yes(sequence, 'Tracking')
@@ -1204,7 +1204,7 @@ local function ref(object)
     return { class = className(object), no = poolNo(object), name = trim(cleanName(prop(object, 'name'))), href = showHref(object) }
 end
 
--- What every pool item has: its number, name, href, appearance and note.
+-- What each pool item has: its number, name, href, appearance and note.
 -- A pool's href is worked out once and passed in.
 local function poolItem(object, poolHref)
     local no = poolNo(object)
@@ -1219,7 +1219,7 @@ local function poolItem(object, poolHref)
     }
 end
 
--- Every item of a pool, each from poolItem and then `add`, if given.
+-- All items of a pool, each from poolItem and then `add`, if given.
 local function poolList(pool, add)
     local list = array()
     local href = showHref(pool)
@@ -1430,7 +1430,7 @@ local function sftpPath(folder, fileName)
     return folder:sub(#root + 1) .. '/' .. fileName
 end
 
--- What every media item has, as a list gives it.
+-- What each media item has, as a list gives it.
 local function mediaItem(item, object)
     item.appearance = nil
     item.fileName = displayProp(object, 'FileName')
@@ -2180,7 +2180,7 @@ end
 --   object  another object: sent as its command-line address
 --           ("Sequence 3"), or "" for none
 --   name    the object's name, without the number grandMA3 shows with it
--- grandMA3 ignores a value it can't take without saying so, so every change
+-- grandMA3 ignores a value it can't take without saying so, so each change
 -- is read back, and one it didn't take is refused. They're kept in a function
 -- of their own, as grandMA3's Lua holds only 200 locals at once, and what
 -- the routes use is in Menus.
@@ -2268,7 +2268,7 @@ local function setField(object, field, value)
     end
 end
 
--- Sets what the body gives. Every name is checked before anything is set,
+-- Sets what the body gives. Each name is checked before anything is set,
 -- so a mistyped one changes nothing.
 local function applyFields(object, fields, body, what)
     if body == nil then return end
@@ -2485,7 +2485,7 @@ end
 
 local REMOTE_SETTINGS = { { 'enabled', 'Enabled', 'yes' }, { 'feedbackInput', 'FeedbackInput', 'yes' } }
 
--- What every remote has, then what its kind adds.
+-- What each remote has, then what its kind adds.
 local function remoteFields(extra)
     local fields = {
         { 'name', 'Name', 'name' },
@@ -2715,7 +2715,7 @@ local function dmxProtocols()
     return answer
 end
 
--- Forgets every node found, as the menu's Delete All Nodes does.
+-- Forgets all nodes found, as the menu's Delete All Nodes does.
 local function deleteNodes(kind)
     local section = protocolSection(kind)
     local holder = section.nodes(sectionObject(section))
@@ -3532,7 +3532,7 @@ local function buildWindow(allowedNow, port, logging)
         end
         return false
     end
-    -- Every tick box, to be bold while ticked.
+    -- The tick boxes, to be bold while ticked.
     local ticks = {}
     local function refresh()
         for _, box in ipairs(ticks) do box.Font = box.State == 1 and 'Medium20' or 'Regular20' end

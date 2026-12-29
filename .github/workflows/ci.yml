@@ -18,7 +18,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y lua5.4
       - name: Tests
         run: lua5.4 tests/harness.lua
-      - name: Every field in the API docs is described
+      - name: The fields in the API docs are all described
         run: lua5.4 tests/spec.lua
       # grandMA3 2.5 runs Lua 5.5, which refuses some of what 5.4 allows
       # (assigning to a for loop's variable), so the tests run on it too.
@@ -26,7 +26,7 @@ jobs:
         run: |
           curl -sSfL https://www.lua.org/ftp/lua-5.5.1.tar.gz | tar xz -C "$RUNNER_TEMP"
           make -s -C "$RUNNER_TEMP/lua-5.5.1" linux
-      - name: Every Lua file compiles in Lua 5.5
+      - name: The Lua files compile in Lua 5.5
         run: |
           for file in plugin/*.lua tests/*.lua; do
             "$RUNNER_TEMP/lua-5.5.1/src/luac" -p "$file" || exit 1

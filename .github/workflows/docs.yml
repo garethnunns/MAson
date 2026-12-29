@@ -32,7 +32,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          # Every tag, and main, to build each version from.
+          # All the tags, and main, to build each version from.
           fetch-depth: 0
       - name: Fetch main
         run: git fetch --no-tags origin main:refs/remotes/origin/main
@@ -41,7 +41,7 @@ jobs:
           node-version: 24
       - name: Lint the spec
         run: npx --yes @redocly/cli@2 lint docs/openapi.yaml
-      - name: Build every version
+      - name: Build all versions
         run: bash scripts/build_docs.sh site
       - uses: actions/upload-pages-artifact@v5
         with:

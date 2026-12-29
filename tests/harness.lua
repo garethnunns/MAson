@@ -429,7 +429,7 @@ check('pixels answers', status == 200 and #body.pixels == 3, json(body))
 local p = body.pixels or {}
 check('pixel channels follow the break offsets', p[1] and p[1].r == 2 and p[1].g == 3 and p[1].b == 4 and p[3].r == 8 and p[3].b == 10, json(p))
 check('pixels carry their grid', p[2] and p[2].grid[1] == 1)
-check('pixels footprint takes in every referenced geometry', body.footprint == 11, tostring(body.footprint))
+check('pixels footprint takes in all referenced geometries', body.footprint == 11, tostring(body.footprint))
 
 status, body = T.answer('GET', '/api/v1/fixturetypes/9/modes/1/pixels')
 check('an unknown fixture type is 404', status == 404)
@@ -998,7 +998,7 @@ manet._props.SESSION = 'Summer Tour'
 
 T.state.allowed = { read = true, create = false, update = false, delete = false, playback = false }
 status, body = T.answer('GET', '/api/v1/inout')
-check('in & out: every section, with counts', status == 200 and body.osc.enableInput == true and body.osc.linesCount == 1
+check('in & out: all sections, with counts', status == 200 and body.osc.enableInput == true and body.osc.linesCount == 1
   and body.psn.systemsCount == 0 and body.mvrxchange.groupName == 'Default' and body.remotes.dmx.remotesCount == 1
   and body.remotes.midi.enabled == false, json(body))
 status, body = T.answer('GET', '/api/v1/inout/osc')
@@ -1040,7 +1040,7 @@ status, body = T.answer('GET', '/api/v1/inout/smoke')
 check('in & out: a section it hasn\'t got is 404', status == 404, json(body))
 
 status, body = T.answer('GET', '/api/v1/inout/remotes')
-check('remotes: every kind', status == 200 and #body.dmx.remotes == 1 and #body.midi.remotes == 0 and body.dc.enabled == false, json(body))
+check('remotes: all kinds', status == 200 and #body.dmx.remotes == 1 and #body.midi.remotes == 0 and body.dc.enabled == false, json(body))
 status, body = T.answer('GET', '/api/v1/inout/remotes/dmx/1')
 check('remotes: one, with its target', status == 200 and body.name == 'House lights' and body.address == '10.001'
   and body.target.class == 'MasterGrand' and body.target.address == 'Master 2.1' and body.triggerOn == 'BFFFFF', json(body))

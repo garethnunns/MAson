@@ -113,7 +113,7 @@ local n = 0
 for line in io.lines('README.md') do n = n + 1; checkLinks('README.md', n, line) end
 
 if #problems == 0 then
-  print('docs/openapi.yaml: every field and response is described, every plain value has an example, and every link goes somewhere')
+  print('docs/openapi.yaml: fields and responses are described, plain values have an example, and links go somewhere')
 else
   for _, p in ipairs(problems) do print(p) end
   print(#problems .. ' to fix in docs/openapi.yaml')

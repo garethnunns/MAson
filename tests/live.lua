@@ -1,4 +1,4 @@
--- Asks a running plugin every route over HTTP and checks what each answers
+-- Asks a running plugin all the routes over HTTP and checks what each answers
 -- has the shape it should, and how long it took. For trying a new version
 -- of grandMA3: start the plugin in any show, then
 --
@@ -19,7 +19,7 @@
 -- there (adding one doesn't break the API).
 
 -- 127.0.0.1 rather than localhost: on Windows, curl tries localhost's IPv6
--- address first, and every answer looks 200 ms slower.
+-- address first, and each answer looks 200 ms slower.
 local url, playbackToo, recording = 'http://127.0.0.1:8089', false, false
 for _, a in ipairs(arg) do if a == '--playback' then playbackToo = true elseif a == '--record' then recording = true else url = a end end
 local base = url:gsub('/+$', '') .. '/api/v1'

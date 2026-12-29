@@ -2,7 +2,7 @@
 
 What grandMA3 has been seen to do that its documentation doesn't say, or says differently. Add to it whenever grandMA3 surprises you, with the version it was seen on. The harness's fake show follows what's here.
 
-Seen on grandMA3 onPC 2.5.1 unless it says otherwise; every route answered the same on 2.5.1.1, on onPC 2.4.2.2 and on onPC 2.3.2.0 (`tests/live.lua` all passed, none slow).
+Seen on grandMA3 onPC 2.5.1 unless it says otherwise; the routes all answered the same on 2.5.1.1, on onPC 2.4.2.2 and on onPC 2.3.2.0 (`tests/live.lua` all passed, none slow).
 
 ## Plugins
 
@@ -16,23 +16,23 @@ Seen on grandMA3 onPC 2.5.1 unless it says otherwise; every route answered the s
 - grandMA3 2.5 runs Lua 5.5, where a `for` loop's variable is read-only: assigning to one won't compile there, though it does in the Lua 5.4 the tests use.
 - grandMA3 2.4 runs Lua 5.4 (seen on 2.4.2.2), as the tests do.
 - A Lua function, the plugin's main chunk included, holds only 200 locals at once (`too many local variables`): the plugin is at that limit, so a new section's locals go inside a function of its own, which answers what the rest needs.
-- grandMA3 2.3 runs Lua 5.4 (seen on onPC 2.3.2.0). Every route answered there as on 2.5.1 (`tests/live.lua --playback` all passed, none slow), once a timecode's cursor was read in seconds as well (below).
+- grandMA3 2.3 runs Lua 5.4 (seen on onPC 2.3.2.0). The routes all answered there as on 2.5.1 (`tests/live.lua --playback` all passed, none slow), once a timecode's cursor was read in seconds as well (below).
 - A plugin stops when another show is loaded or a new one made, the mailbox too: from outside, typing `Plugin "ClaudeMailbox"` into grandMA3's command line (System Events keystrokes, then Return) starts it again. A new show has no plugins: `Import Plugin 1 /File "ClaudeMailbox.xml" /NoConfirm` first.
-- Lua runs about a hundred times slower in grandMA3 than on its own: a million additions take 640 ms, a hundred thousand `string.format`s 190 ms. Encoding JSON is most of what a big answer costs (about 1 ms for every 1.4 KB), so answers that list everything stay lean, and the detail is in the route for one.
+- Lua runs about a hundred times slower in grandMA3 than on its own: a million additions take 640 ms, a hundred thousand `string.format`s 190 ms. Encoding JSON is most of what a big answer costs (about 1 ms per 1.4 KB), so answers that list everything stay lean, and the detail is in the route for one.
 
 ## The plugin's window
 
 - `MessageBox` shows its tick boxes (`states`) sorted by name, in a grid of its own: their order and layout can't be set. A window built from UI objects can: a `BaseInput` on `GetFocusDisplay().ScreenOverlay`, with a `TitleBar`, a `DialogFrame` and `UILayoutGrid`s of `CheckBox`es, `LineEdit`s and `Button`s. A control's `PluginComponent` is the plugin's component (`select(4, ...)`) and its `Clicked` a name in the plugin's signal table (`select(3, ...)`). A `CheckBox` doesn't tick itself: its handler flips `State`. Closing it with its ✕ removes it from the overlay, which is how the plugin sees it was closed.
 - A row sized `Content` crops text over two lines: size it `Fixed` to the lines it holds.
 - Colours are the theme's, `Root().ColorTheme.ColorGroups.<group>.<name>`, given as handles: `Button.BackgroundPlease` is the green of Please, `Button.BackgroundClear` red, `Global.SuccessText` green, `Global.LabelText` grey, `Global.Bright` white.
-- A `Button`'s `Icon` is centred under its text unless `IconAlignmentH` is `Left`; then `IconOffsetH` moves it in from the edge, and the text stays put. The window isn't the same width on every display (930 on one, 620 on another), so nothing is placed by an assumed width: `AbsRect` gives what was drawn. Fonts are `Regular9` to `Regular32`, `console8` to `console32` and one `Medium20`, the nearest to bold.
+- A `Button`'s `Icon` is centred under its text unless `IconAlignmentH` is `Left`; then `IconOffsetH` moves it in from the edge, and the text stays put. The window isn't the same width on all displays (930 on one, 620 on another), so nothing is placed by an assumed width: `AbsRect` gives what was drawn. Fonts are `Regular9` to `Regular32`, `console8` to `console32` and one `Medium20`, the nearest to bold.
 - A ticked `CheckBox` is drawn in its `ActiveBackColor` and `ActiveTextColor` (yellow), not its `BackColor` and `TextColor`, and its tick in `SelectedIconColor` (yellow too; `ActiveIconColor` does nothing to it).
 - A picture in the UI is a texture from `Root().GraphicsRoot.TextureCollect.Textures`. An Image from the show's pool isn't drawn as a `Texture` or `Icon`. A `Texture` appended while grandMA3 runs does load, if its `FileName` is a TGA under `GetPath(Enums.PathType.Textures)` (grandMA3's own `shared/resource/textures`, per version; a subfolder is fine): a PNG there draws nothing. Textures added that way are gone when grandMA3 restarts.
 - `Root().Interfaces` lists the computer's network interfaces, each with `Link` (`Yes` or `No`) and `NetworkIP` children with their `IP`: what the window lists it as running on.
 
 ## Show data
 
-- Reading a property an object doesn't have can throw, rather than answer nil: every read goes through `pcall`.
+- Reading a property an object doesn't have can throw, rather than answer nil: all reads go through `pcall`.
 - Properties come back as grandMA3 displays them, units and padding included: `"  30.00°"`, `"1.00m"`, `"-7.676"`.
 - An object with no name of its own comes back with one made up, in angle brackets: `"<Sequence 3>"`. A cue without one is just `Cue 1`.
 - `Get(name)` without the display role answers grandMA3's own value: a cue part's `CueInFade` is `0.5`, where the displayed one is `"0.50"`.
@@ -44,12 +44,12 @@ Seen on grandMA3 onPC 2.5.1 unless it says otherwise; every route answered the s
 
 ## Sequences and playback
 
-- Every sequence starts with `OffCue` (no number) and `CueZero` (number 0); the cues after them are numbered in thousandths: cue 1 is `no` 1000, cue 1.5 is 1500.
+- A sequence starts with `OffCue` (no number) and `CueZero` (number 0); the cues after them are numbered in thousandths: cue 1 is `no` 1000, cue 1.5 is 1500.
 - A cue's timing, command and note are on its parts, part 0 first. A part's `no` is its part number (0, 10, 15), not its place.
 - A cue's name is its part 0's: `Set('Name', ...)` on the cue is ignored without an error, so set it on `cue:Children()[1]`. (0.5.0 set it on the cue, so renaming one did nothing.) `Set('Note', ...)` on the cue does work.
 - Cues can be added without storing, which would take what's in the programmer: `sequence:Acquire('Cue')` at the end, or `sequence:Insert(place, 'Cue')` before the child at that place, then `Set('No', '1.5')`. A number that isn't between its neighbours' is changed without a word to follow the one before, and one over 9999.999 becomes 9999.999. The sequence isn't started. Seen on 2.5.1.1.
 - A cue added that way has no part until the plugin has yielded (`coroutine.yield(0)` is enough), or, in a sequence made in the same request, one with no methods (`part.Set` is nil).
-- `sequence:IsRunningPlayback()` says whether it's running. `HasActivePlayback()` does too, but on 2.5.1.1 writes `LUA API function "HasActivePlayback" is deprecated` to the System Monitor each time, so a list of every sequence floods it. `sequence.CurrentCue` is its current cue, as an object, whether it's running or not. `sequence:GetFader({})` is its master level, 0 to 100.
+- `sequence:IsRunningPlayback()` says whether it's running. `HasActivePlayback()` does too, but on 2.5.1.1 writes `LUA API function "HasActivePlayback" is deprecated` to the System Monitor each time, so listing all the sequences floods it. `sequence.CurrentCue` is its current cue, as an object, whether it's running or not. `sequence:GetFader({})` is its master level, 0 to 100.
 - `SelectedSequence()` and `CurrentExecPage()` are the selected sequence and the executor page in use.
 - `object:ToAddr()` is its command-line address: `Sequence 7`, `Page 30.101`, `Macro 1`, `Timecode 1`, `Timer 1`, `Master 2.1` (the grand master). A cue's is `Sequence 1.1000`, its `no`, so a cue is addressed by hand: `Sequence 1 Cue 1`.
 - `GetFader({token = ...})` and `SetFader({value, token, faderEnabled})` take `FaderMaster`, `FaderX`, `FaderTemp`, `FaderRate`, `FaderSpeed`, `FaderCrossFade`; an unknown token is read as the master, without an error. Masters answer `GetFader` too.
@@ -69,7 +69,7 @@ Seen on grandMA3 onPC 2.5.1 unless it says otherwise; every route answered the s
 - `Acquire()` on a `CmdSubTrack` adds an event (`Go+`, no cue), and on the `MarkerTrack` a `Marker`. A marker holds `Start` (ticks natively, seconds shown and set) and `Duration` (seconds); a new one's duration is `57595d15h36m12.00`, grandMA3's no length, and it won't take `0` or `0.0` back, only `0.01` and up.
 - A cue part's `CueInFade`, `CueOutFade`, `CueInDelay` and `CueOutDelay` are set as seconds (`'2.5'`).
 - `RawOffsetTCSlot` is the offset in ticks, 2^24 a second. `Duration` can be nonsense (`57595d15h36m12:00`).
-- **Never call a plain `Acquire()` on a `TimeRange`.** It adds a generic `SubTrack`, not a `CmdSubTrack`, and `Acquire()` on that a generic `Event`, whose `CueDestination` and `Token` read as nil after being set. onPC 2.5.1.1 on a Mac crashed (`EXC_BAD_ACCESS` in `MainTask`) within a second of a request that made one with two such events, and restarted itself. `Acquire('CmdSubTrack')` is right, and a plain `Acquire()` on that adds `CmdEvent`s: the same timecode built that way was fine, played, and fired its cues. The plugin's `acquire` sees to it for every route that adds a child.
+- **Never call a plain `Acquire()` on a `TimeRange`.** It adds a generic `SubTrack`, not a `CmdSubTrack`, and `Acquire()` on that a generic `Event`, whose `CueDestination` and `Token` read as nil after being set. onPC 2.5.1.1 on a Mac crashed (`EXC_BAD_ACCESS` in `MainTask`) within a second of a request that made one with two such events, and restarted itself. `Acquire('CmdSubTrack')` is right, and a plain `Acquire()` on that adds `CmdEvent`s: the same timecode built that way was fine, played, and fired its cues. The plugin's `acquire` sees to it for any route that adds a child.
 - Making a timecode from nothing (2.5.1.1): `DataPool().Timecodes:Create(9001)` gives one with no children, `Acquire()` on it a `TrackGroup`, and `Acquire()` on that a `Track`. Its `Target` has to be set as the sequence itself (`track.Target = sequence`): `Set('Target', 'Sequence 9001')` is ignored. grandMA3 adds a `MarkerTrack` and an empty `Track 1` to a new group itself, and an empty `TimeRange` to a new track.
 - `TCSlot` is `-1` for grandMA3's own clock (a new one's default) and `0` for the selected slot, where `Go+` alone doesn't move it.
 - `Set('OffsetTCSlot', '3600')`, `TCSlot`, `Duration` and `FrameReadout` (`25 fps`, `Seconds`) set a timecode's. There's no 29.97: anything but 24, 25, 30, 60 and Seconds is ignored without an error. An event's time is kept to a millionth of a second.
@@ -104,7 +104,7 @@ Seen on onPC 2.3.2.0 and 2.4.2.2, in the Network, In & Out, DMX Protocols and Ba
 - A Yes/No property is set as `'Yes'` or `'No'` and reads natively as a boolean; `Set(name, true)` is ignored as well.
 - `Get(name, Enums.Roles.Display)` can answer nothing at all, not even nil (a `System`'s `DMXPriority`, an Art-Net line's `DestinationIP` in `Auto`): `tostring()` of that throws.
 - A property that is another object (a remote's `Target`, an OSC line's `Page`) set as text is cleared: `Set('Target', 'Sequence 1')` leaves none. It has to be the object, `remote.Target = handle`, found from a command-line address with `ObjectList('Sequence 1')[1]` (an empty list for nothing there); `remote.Target = nil` clears it. Read natively it's the object.
-- `Acquire()` adds one to every list here, numbered after the last: an OSC line (`OSCData`, under `ShowData().OSCBase`), a remote (`DmxRemote`, `MIDIRemote`, `DCRemote` under `ShowData().Remotes.DmxRemotes` and the others), a PSN `System` (under `ShowData().PSNProtocol`), an Art-Net line (`Art-Net-Data`, under `Root().DeviceConfigurations.DMXProtocols.ArtNet`'s first child) and an sACN line (`sACNData`). `Delete(index)` on the list takes it away.
+- `Acquire()` adds one to any list here, numbered after the last: an OSC line (`OSCData`, under `ShowData().OSCBase`), a remote (`DmxRemote`, `MIDIRemote`, `DCRemote` under `ShowData().Remotes.DmxRemotes` and the others), a PSN `System` (under `ShowData().PSNProtocol`), an Art-Net line (`Art-Net-Data`, under `Root().DeviceConfigurations.DMXProtocols.ArtNet`'s first child) and an sACN line (`sACNData`). `Delete(index)` on the list takes it away.
 - Property names with dashes are read and set as listed: `Art-NetSub-Net`, `Art-NetAbsolute` (the absolute universe, worked out from net, sub-net and universe).
 - The DMX protocols aren't show data: they're `Root().DeviceConfigurations.DMXProtocols` (`ArtNet`, `sACN`), each with its lines and its found nodes as its two children. Output stations are beside them, in `DeviceConfigurations.OutputStations`.
 - Leaving a session (`LeaveSession`) turns the MA-Net socket's `EnableNetwork` off, and the Network menu's big button then reads Create. `JoinSession`, by name or number, with `/NoConfirm` or by `CmdIndirect`, answers `OK` and does nothing from a plugin. Setting `Session` and turning `EnableNetwork` on joins that session, or makes it.
@@ -129,7 +129,7 @@ Seen on onPC 2.3.2.0 and 2.4.2.2, in the Network, In & Out, DMX Protocols and Ba
 ## What it's running on
 
 - `HostType()` is `onPC` on onPC and `HostOS()` `Windows`; `HostSubType()` is `Undefined` there (on a console it names the model). Seen on onPC 2.5.1.1.
-- `GetPath(Enums.PathType.Library)` is `C:/ProgramData/MALightingTechnology/gma3_library` on onPC; a media item's `FilePath` is its folder (`.../gma3_library/media/images`), with `FileName` separate. Not every `PathType` name exists: `Images`, `Shows`, `Plugins` and `Media` are nil.
+- `GetPath(Enums.PathType.Library)` is `C:/ProgramData/MALightingTechnology/gma3_library` on onPC; a media item's `FilePath` is its folder (`.../gma3_library/media/images`), with `FileName` separate. Not all the `PathType` names exist: `Images`, `Shows`, `Plugins` and `Media` are nil.
 - A console's SFTP (user and password `madata`) shows grandMA3's own folder, the one `gma3_library` is in, as `/`. onPC doesn't serve SFTP.
 - The Command Line History and System Monitor draw nothing for characters their font hasn't got: a line of block characters (`█`, `▀`) prints as a blank line. `#` and `@` draw.
 - `Printf` and `ErrPrintf` (red) write to the command line history and the System Monitor; `Echo` and `ErrEcho` to the System Monitor alone.

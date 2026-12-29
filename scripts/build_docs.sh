@@ -7,7 +7,7 @@
 #
 # Each is a Redoc page with its spec (openapi.yaml) and the logo as its
 # favicon beside it, and its intro starts with which it is and links to the
-# others. Every version is built each time, so the site is whole after each
+# others. All versions are built each time, so the site is whole after each
 # deploy. Needs git with the tags fetched, and npx.
 #
 #   scripts/build_docs.sh [site]
@@ -42,7 +42,7 @@ versions() {
   printf '**%s** Versions: %s' "$this" "$joined"
 }
 
-# What search engines and link previews are told, the same on every page but
+# What search engines and link previews are told, the same on all pages but
 # for its title, address and version. The share picture is the README's.
 DESCRIPTION="API docs for MAson, a free grandMA3 plugin that serves the show over plain HTTP and JSON: read sequences, cues, the patch, timecode shows, media and the pools, and, once allowed on the console, change them, run playback and send commands."
 SHARE_ALT="MAson's logo, beside its window in grandMA3, running on port 8089"
