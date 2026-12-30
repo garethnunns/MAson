@@ -799,6 +799,61 @@ paths:
                         - type: object
                           properties:
                             lineCount: { type: integer, description: 'How many lines it has.', example: 4 }
+    post:
+      tags: [Pools]
+      operationId: addMacro
+      summary: Add a macro, with its lines
+      description: 'Needs creating allowed. Nothing is added if any of it is wrong, and the macro doesn''t run.'
+      requestBody:
+        required: true
+        description: The macro to add.
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                no:
+                  type: integer
+                  minimum: 1
+                  description: 'Its pool number, which has to be free. Left out, it goes after the last one.'
+                  example: 101
+                name:
+                  type: string
+                  description: 'Its name.'
+                  example: Play
+                note:
+                  type: string
+                  description: 'Its note.'
+                  example: Starts the music
+                lines:
+                  type: array
+                  description: 'Its lines, in order.'
+                  items:
+                    type: object
+                    description: 'A line to add.'
+                    required: [command]
+                    properties:
+                      command:
+                        type: string
+                        description: 'The command it runs.'
+                        example: 'SendOSC 2 "/play,i,1"'
+                      wait:
+                        type: [string, number]
+                        description: 'What it waits for before the next line: `Go`, `Follow` or a number of seconds.'
+                        example: Follow
+                      enabled:
+                        type: boolean
+                        description: 'Whether it runs.'
+                        example: true
+            example: { no: 101, name: Play, lines: [{ command: 'SendOSC 2 "/play,i,1"' }] }
+      responses:
+        '200':
+          description: The new macro, with its lines
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MacroWithLines' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '403': { $ref: '#/components/responses/NotAllowed' }
   /macros/{no}:
     get:
       tags: [Pools]
@@ -811,15 +866,7 @@ paths:
           description: The macro
           content:
             application/json:
-              schema:
-                allOf:
-                  - $ref: '#/components/schemas/PoolItem'
-                  - type: object
-                    properties:
-                      lines:
-                        type: array
-                        description: 'Its lines, in order.'
-                        items: { $ref: '#/components/schemas/MacroLine' }
+              schema: { $ref: '#/components/schemas/MacroWithLines' }
         '404': { $ref: '#/components/responses/NotFound' }
   /groups:
     get:
@@ -4306,6 +4353,16 @@ components:
             y: { type: integer, description: 'Down.', example: 0 }
             z: { type: integer, description: 'Deep.', example: 0 }
 
+    MacroWithLines:
+      description: 'A macro and its lines.'
+      allOf:
+        - $ref: '#/components/schemas/PoolItem'
+        - type: object
+          properties:
+            lines:
+              type: array
+              description: 'Its lines, in order.'
+              items: { $ref: '#/components/schemas/MacroLine' }
     MacroLine:
       type: object
       description: 'A line of a macro.'

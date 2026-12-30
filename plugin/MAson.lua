@@ -322,10 +322,31 @@ function Undo.cueAddresses(object, address)
 end
 
 -- Deletes an object's child, by place. Remove, as Delete can't be undone even
--- when it's given a handle.
+-- when it's given a handle. But Remove moves what's after it up a place, which
+-- in a pool gives it another number: those go by grandMA3's own command, which
+-- leaves the gap and can be undone. If that's refused, Delete leaves it too.
 function Undo.remove(object, place)
     local undo = Undo.handle()
-    if undo then object:Remove(place, undo) else object:Delete(place) end
+    local address = Undo.poolAddress(object, place)
+    if address then
+        local before = #object:Children()
+        pcall(function() Cmd('Delete ' .. address .. ' /NoConfirm', undo) end)
+        if #object:Children() == before then object:Delete(place) end
+    elseif undo then object:Remove(place, undo)
+    else object:Delete(place) end
+end
+
+-- The address of what's at a place in a pool ("Macro 5", "Preset 21.5",
+-- "DataPool 2 Sequence 3"), or nil for something in a list.
+function Undo.poolAddress(object, place)
+    local ok, address, class = pcall(function()
+        local child = object[place]
+        return child:ToAddr(), child:GetClass()
+    end)
+    if not ok or type(address) ~= 'string' or type(class) ~= 'string' then return nil end
+    local own = address:gsub('^DataPool %d+ ', '')
+    local kind, no = own:match('^(%a+) [%d%.]-(%d+)$')
+    return kind == class and tonumber(no) == place and address or nil
 end
 
 -- Adds a child to an object. A time range is told what to add: left to
@@ -1326,6 +1347,39 @@ local function macro(no)
     end
     item.lines = lines
     return item
+end
+
+-- A new macro with its lines, or nothing if any of it is wrong.
+function Cues.addMacro(body)
+    body = body or {}
+    if body.lines ~= nil then
+        checkEach(body.lines, 'Line', function(line)
+            if type(line.command) ~= 'string' then error({ status = 400, message = 'needs its command, as text' }, 0) end
+            if line.wait ~= nil and type(line.wait) ~= 'string' and type(line.wait) ~= 'number' then
+                error({ status = 400, message = 'wait must be Go, Follow or a number of seconds' }, 0)
+            end
+            if line.enabled ~= nil and type(line.enabled) ~= 'boolean' then
+                error({ status = 400, message = 'enabled must be true or false' }, 0)
+            end
+        end)
+    end
+    local pool = DataPool().Macros
+    local new = createIn(pool, 'macro', body)
+    local ok, failure = pcall(function()
+        if body.note ~= nil then setOrRefuse(new, 'Note', body.note) end
+        for place, line in ipairs(body.lines or {}) do
+            local added = acquire(new)
+            if not isHandle(added) then error({ status = 400, message = 'Could not add line ' .. place }, 0) end
+            setOrRefuse(added, 'Command', line.command)
+            if line.wait ~= nil then setOrRefuse(added, 'Wait', line.wait) end
+            if line.enabled ~= nil then setOrRefuse(added, 'Enabled', line.enabled and 'Yes' or 'No') end
+        end
+    end)
+    if not ok then
+        pcall(function() Undo.remove(pool, new.index) end)
+        error(failure, 0)
+    end
+    return macro(poolNo(new))
 end
 
 -- A group's fixtures are in its `selectiondata`: each entry's subfixture
@@ -3579,6 +3633,7 @@ local routes = {
     { 'GET', '^/api/v1/appearances$', 'read', function() return appearances() end },
     { 'GET', '^/api/v1/macros$', 'read', function() return macros() end },
     { 'GET', '^/api/v1/macros/(%d+)$', 'read', function(_, _, no) return macro(no) end },
+    { 'POST', '^/api/v1/macros$', 'create', function(_, body) return Cues.addMacro(body) end },
     { 'GET', '^/api/v1/groups$', 'read', function() return groups() end },
     { 'GET', '^/api/v1/groups/(%d+)$', 'read', function(query, _, no) return group(no, query) end },
     { 'GET', '^/api/v1/layouts$', 'read', function() return Menus.layouts() end },

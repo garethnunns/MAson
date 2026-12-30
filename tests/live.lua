@@ -423,6 +423,19 @@ if playbackToo then
         local _, sequence = request('GET', '/sequences/9002')
         report(sequence.cues and #sequence.cues == 201, 'Oops undoes a list of cues')
         request('POST', '/sequences/9002/cues', { cues = list({ { number = 300 }, { number = 250.25, name = 'Late' } }) })
+        if select(2, request('GET', '/macros/9002')).no or select(2, request('GET', '/macros/9003')).no then skip('POST /macros: 9002 or 9003 is taken') else
+          change('POST', '/macros', { no = M, name = 'MAson macro', note = 'Test', lines = list({ { command = 'SendOSC 1 "/test,i,1"' }, { command = 'Off Sequence 9002', wait = 0.5, enabled = false } }) }, '(two lines)', function(m)
+            return m.no == M and m.name == 'MAson macro' and #m.lines == 2 and m.lines[1].command == 'SendOSC 1 "/test,i,1"' and m.lines[2].enabled == false end)
+          request('POST', '/macros', { no = 9003, name = 'The next one' })
+          change('DELETE', '/show/DataPool/Macros/9002', nil, '(the macro)')
+          local _, following = request('GET', '/macros/9003')
+          report(following.name == 'The next one', 'the macro after it keeps its number')
+          command('Oops /NoConfirm')
+          local _, back = request('GET', '/macros/9002')
+          report(back.name == 'MAson macro' and #back.lines == 2, 'Oops undoes deleting a macro')
+          request('DELETE', '/show/DataPool/Macros/9003')
+          request('DELETE', '/show/DataPool/Macros/9002')
+        end
         -- A cue's trigger is its own, and the rest its part 0's.
         change('PATCH', '/show/DataPool/Sequences/9002/1', { properties = { TrigType = 'Time' } }, '(a cue\'s trigger)')
         command('Oops /NoConfirm')

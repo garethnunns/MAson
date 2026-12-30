@@ -8,6 +8,7 @@ end
 -- A fake object: properties shown as grandMA3 shows them, and children.
 local Object = {}
 Object.__index = function(self, key)
+  if type(key) == 'number' then return rawget(self, '_kids')[key] end
   if Object[key] then return Object[key] end
   local v = rawget(self, '_props')[key:upper()]
   if v ~= nil then return v end
@@ -639,8 +640,28 @@ do
     for n, c in ipairs(list or {}) do out[n] = c.number .. ' ' .. c.name end
     return table.concat(out, ', ')
   end
+  local code, answered = ask('POST', '/api/v1/macros', '{"no": 40, "name": "Play", "note": "Markery", "lines": [{"command": "SendOSC 2 \\"/play,i,1\\""}, {"command": "Go+ Sequence 7", "wait": 0.5, "enabled": false}]}')
+  check('a macro is added at its number, with its lines', code == 200 and answered.no == 40 and answered.name == 'Play' and answered.note == 'Markery'
+    and #answered.lines == 2 and answered.lines[1].command == 'SendOSC 2 "/play,i,1"' and answered.lines[2].enabled == false, json(answered))
+  code, answered = ask('POST', '/api/v1/macros', '{"no": 40}')
+  check('not over one that\'s there', code == 400 and answered.error:find('already'), json(answered))
+  code, answered = ask('POST', '/api/v1/macros', '{"no": 41, "lines": [{"command": "Off"}, {"wait": 1}]}')
+  check('a line with no command is refused, saying which', code == 400 and answered.error:find('Line 2 of the list'), json(answered))
+  check('and the macro isn\'t left behind', ask('GET', '/api/v1/macros/41') == 404)
+  -- Remove gives what's after it in a pool another number, so those go by command.
+  local pool, cmdBefore, sent = DataPool().Macros, Cmd, nil
+  local first = pool._kids[1]
+  local noBefore = first._props.NO
+  first._props.NO, first._props.INDEX = 1, 1
+  Cmd = function(command, undo) undoable(undo); sent = command; pool:Delete(1); return 'OK' end
+  code, answered = ask('DELETE', '/api/v1/show/DataPool/Macros/1')
+  check('something in a pool is deleted by command, so the rest keep their numbers', code == 200 and sent == 'Delete Macro 1 /NoConfirm', tostring(code) .. ' ' .. tostring(sent) .. ' ' .. json(answered))
+  Cmd = cmdBefore
+  first._props.NO, first._props.INDEX = noBefore, nil
+  table.insert(pool._kids, 1, first)
+  for n, k in ipairs(pool._kids) do rawset(k, '_index', n) end
   local before = #commands
-  local code, answered = ask('POST', '/api/v1/sequences', '{"no": 20, "name": "New song", "cues": [{"number": 3, "name": "Drop"}, {"number": 1, "name": "Intro", "inFade": 2, "note": "soft"}]}')
+  code, answered = ask('POST', '/api/v1/sequences', '{"no": 20, "name": "New song", "cues": [{"number": 3, "name": "Drop"}, {"number": 1, "name": "Intro", "inFade": 2, "note": "soft"}]}')
   check('a sequence is added with its cues, in number order', code == 200 and answered.no == 20 and answered.name == 'New song'
     and numbers(answered.cues) == '1.0 Intro, 3.0 Drop' and answered.cues[1].inFade == 2 and answered.cues[1].note == 'soft', json(answered))
   check('without a command, which would store the programmer', #commands == before)
