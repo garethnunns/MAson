@@ -518,7 +518,7 @@ if playbackToo then
       local added = change('POST', '/inout/osc', { name = 'MAson test', mode = 'UDP', destinationIp = '10.0.0.5', port = 9000, send = true }, nil,
         function(l) return l.name == 'MAson test' and l.port == 9000 and l.send == true end)
       if added and added.no then
-        change('PATCH', '/inout/osc/' .. added.no, { port = 9001 }, nil, function(l) return l.port == 9001 end)
+        change('PATCH', '/inout/osc/' .. added.no, { name = 'MAson test', port = 9001 }, '(with the name it has)', function(l) return l.port == 9001 and l.name == 'MAson test' end)
         local status = request('PATCH', '/inout/osc/' .. added.no, { mode = 'Carrier pigeon' })
         report(status == 400, 'PATCH /inout/osc/<no> refuses a mode grandMA3 won\'t take', 'answered ' .. status)
         change('DELETE', '/inout/osc/' .. added.no, nil, nil, function(d) return d.deleted and d.deleted.name == 'MAson test' end)

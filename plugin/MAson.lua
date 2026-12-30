@@ -2374,6 +2374,8 @@ local function setField(object, field, value)
     local ok, failure = pcall(function() object:Set(property, value) end)
     if not ok then bad('Could not set ' .. name .. ': ' .. tostring(failure)) end
     local after = displayProp(object, property)
+    -- The name it has already reads back with its number, as before.
+    if kind == 'name' and same(value, fieldValue(object, field)) then return end
     if not same(value, after) and same(before, after) then
         bad('grandMA3 didn\'t take ' .. value .. ' for ' .. name .. (after and (': it is still ' .. trim(after)) or ''))
     end
