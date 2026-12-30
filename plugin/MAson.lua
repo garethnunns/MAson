@@ -17,7 +17,7 @@ local componentHandle = select(4, ...)
 --
 -- All routes are under /api/v1. See README.md for each.
 
-local PLUGIN_VERSION = "0.7.0"
+local PLUGIN_VERSION = "0.8.0"
 local API_VERSION = 1
 local DEFAULT_PORT = 8089
 local SUPPORT = "https://github.com/garethnunns/mason"
