@@ -37,6 +37,8 @@ function Object:Set(name, value)
     -- A cue's name is its part 0's: one set on the cue is ignored. A number
     -- lower than the cue before's is changed to follow it.
     if name == 'NAME' then return end
+    -- Any word is yes, No included.
+    if name == 'RELEASE' then value = value == '0' and '' or 'Yes' end
     if name == 'NO' then
       value = math.floor(tonumber(value) * 1000 + 0.5)
       local before = rawget(parent, '_kids')[rawget(self, '_index') - 1]
@@ -779,6 +781,12 @@ end
 status, body = T.answer('PATCH', '/api/v1/sequences/7/cues/1', '{"inFade": 2, "outDelay": 0.5, "name": "Verse 2", "command": "Macro 1"}')
 check('a cue\'s timing, command and name change', status == 200 and body.inFade == 2 and body.outDelay == 0.5 and body.name == 'Verse 2'
   and body.command == 'Macro 1', json(body))
+status, body = T.answer('PATCH', '/api/v1/sequences/7/cues/1', '{"release": true}')
+check('a cue is made to release', status == 200 and body.release == true, json(body))
+status, body = T.answer('PATCH', '/api/v1/sequences/7/cues/1', '{"release": false}')
+check('and not to', status == 200 and body.release == false, json(body))
+status, body = T.answer('PATCH', '/api/v1/sequences/7/cues/1', '{"release": "No"}')
+check('a release that isn\'t true or false is 400', status == 400, json(body))
 status, body = T.answer('PATCH', '/api/v1/sequences/7/cues/1', '{"inFade": "slow"}')
 check('a fade that isn\'t seconds is 400', status == 400, json(body))
 status, body = T.answer('PATCH', '/api/v1/sequences/7/cues/99', '{"inFade": 1}')

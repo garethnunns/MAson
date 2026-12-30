@@ -402,6 +402,8 @@ if playbackToo then
       end
       change('PATCH', '/sequences/9001/cues/2', { inFade = 2.5, outDelay = 0.5, note = 'API' }, nil,
         function(c) return near(c.inFade, 2.5) and near(c.outDelay, 0.5) and c.note == 'API' end)
+      change('PATCH', '/sequences/9001/cues/2', { release = true }, '(release)', function(c) return c.release == true end)
+      change('PATCH', '/sequences/9001/cues/2', { release = false }, '(no release)', function(c) return c.release == false end)
       change('PATCH', '/sequences/9001/cues/2/parts/0', { inDelay = 1 }, nil, function(p) return near(p.inDelay, 1) end)
       -- A song sent whole: a sequence with its cues, a timecode, and a
       -- track of events, then the events again. As long as a real one, as

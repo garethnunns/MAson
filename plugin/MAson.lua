@@ -966,6 +966,7 @@ local function describeCue(cue, sequenceHref)
         name = trim(cleanName(prop(cue, 'name'))),
         href = cueHref(cue, sequenceHref),
         trigger = { type = displayProp(cue, 'TrigType'), time = numberProp(cue, 'TrigTime') },
+        release = yes(cue, 'Release') or false,
         inFade = first.inFade,
         outFade = first.outFade,
         inDelay = first.inDelay,
@@ -1094,6 +1095,9 @@ local Cues = {}
 
 function Cues.check(body)
     for field in pairs(PART_TIMES) do seconds(body, field) end
+    if body.release ~= nil and type(body.release) ~= 'boolean' then
+        error({ status = 400, message = 'release must be true or false' }, 0)
+    end
 end
 
 function Cues.applyPart(part, body)
@@ -1111,6 +1115,8 @@ function Cues.apply(cue, body)
     local part = children(cue)[1]
     if part then Cues.applyPart(part, body) end
     if body.note ~= nil then setOrRefuse(cue, 'Note', body.note) end
+    -- Not Yes and No: grandMA3 takes any word as yes.
+    if body.release ~= nil then setOrRefuse(cue, 'Release', body.release and 1 or 0) end
 end
 
 function Cues.update(no, number, body)

@@ -3914,6 +3914,10 @@ components:
                   type: number
                   description: 'How long it waits, in seconds, with a `Time` trigger.'
                   example: 2
+            release:
+              type: boolean
+              description: 'Whether it releases what the cues before it left on, over its `outFade`. A sequence''s first cue does unless its Release First Cue is off.'
+              example: false
             command:
               type: string
               description: 'The command it runs, if any.'
@@ -3966,6 +3970,7 @@ components:
         commandDelay: { type: number, minimum: 0, description: 'Seconds before its command runs.', example: 0 }
         name: { type: string, description: 'Its name.', example: Chorus }
         note: { type: string, description: 'Its note.', example: Wait for the drums }
+        release: { type: boolean, description: 'Whether it releases what the cues before it left on, over its `outFade`. A cue has it, and a part doesn''t.', example: true }
 
     PartChange:
       type: object
