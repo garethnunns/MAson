@@ -384,6 +384,7 @@ if playbackToo then
 
       act('/timecodes/9001/go')
       act('/timecodes/9001/goto', { seconds = 12.5 }, nil, '/timecodes/9001', function(b) return near(b.cursorSeconds, 12.5) end)
+      act('/timecodes/9001/goto', { seconds = 0 }, '(the start)', '/timecodes/9001', function(b) return b.cursorSeconds < 2 end)
       act('/timecodes/9001/pause')
       act('/timecodes/9001/off')
       act('/macros/9001/go')
@@ -495,6 +496,15 @@ if playbackToo then
         end
         local _, listed = request('GET', path)
         report(listed and listed.events and #listed.events == 2, 'a new timecode\'s events are listed')
+        change('POST', path, { events = list({ { timeSeconds = 0, value = 20, fader = 'temp' }, { timeSeconds = 10, value = 75.55, fader = 'temp' } }) }, '(moving a fader)', function(b)
+          return #b.events == 2 and b.events[1].fader == 'temp' and near(b.events[1].value, 20) and near(b.events[2].value, 75.55) and b.events[1].cue == nil end)
+        _, listed = request('GET', path)
+        report(#listed.events == 4 and listed.events[1].fader ~= nil and listed.events[2].cue ~= nil, 'they are listed with the cues\' events')
+        change('PATCH', path .. '/' .. listed.events[4].id, { value = 50 }, '(a fader event)', function(e) return near(e.value, 50) end)
+        command('Oops /NoConfirm')
+        command('Oops /NoConfirm')
+        _, listed = request('GET', path)
+        report(#listed.events == 2, 'Oops takes the fader moves away')
       end
       -- A new timecode has no marker track until it has a group, so a marker is added to the first
       -- timecode that has a marker track, and deleted again.

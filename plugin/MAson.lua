@@ -17,7 +17,7 @@ local componentHandle = select(4, ...)
 --
 -- All routes are under /api/v1. See README.md for each.
 
-local PLUGIN_VERSION = "0.9.0"
+local PLUGIN_VERSION = "0.10.0"
 local API_VERSION = 1
 local DEFAULT_PORT = 8089
 local SUPPORT = "https://github.com/garethnunns/mason"
@@ -351,12 +351,12 @@ end
 
 -- Adds a child to an object. A time range is told what to add: left to
 -- itself it adds a SubTrack, whose events can't fire cues, and grandMA3
--- crashes (LEARNINGS.md).
-local function acquire(object)
+-- crashes (LEARNINGS.md). `class` is what to add, where there's a choice.
+local function acquire(object, class)
     Undo.adding = true
-    if className(object) == 'TimeRange' then return object:Acquire('CmdSubTrack', Undo.handle()) end
-    local ok, class = pcall(function() return object:GetChildClass() end)
-    if ok and class then return object:Acquire(class, Undo.handle()) end
+    if className(object) == 'TimeRange' then return object:Acquire(class or 'CmdSubTrack', Undo.handle()) end
+    local ok, childClass = pcall(function() return object:GetChildClass() end)
+    if ok and childClass then return object:Acquire(childClass, Undo.handle()) end
     return object:Acquire()
 end
 
@@ -1704,6 +1704,17 @@ local NO_DURATION = 1e8
 
 -- A marker's start reads in ticks, so it's read as grandMA3 shows it:
 -- seconds. Its duration is in seconds either way.
+local Events = {}
+
+-- The faders a timecode can move, as POST /sequences/<no>/fader names them,
+-- by what a sub-track calls them. It takes no cross-fade.
+Events.FADERS = { master = 'Master', x = 'X', temp = 'Temp', rate = 'Rate', speed = 'Speed' }
+
+-- Which one a sub-track moves.
+function Events.faderOf(subTrack)
+    return (trim(cleanName(displayProp(subTrack, 'FaderToken'))) or ''):lower()
+end
+
 local function describeEvent(entry, track, targetHref)
     local object = entry.object
     if isMarkerTrack(track) then
@@ -1723,6 +1734,11 @@ local function describeEvent(entry, track, targetHref)
         -- Token as grandMA3 shows it (`Go+`); its native value is a number.
         token = trim(cleanName(displayProp(object, 'Token') or prop(object, 'name'))),
     }
+    -- A fader's level natively is a whole number, rounded down.
+    if className(object) == 'FaderEvent' then
+        described.fader = Events.faderOf(object:Parent())
+        described.value = number(displayProp(object, 'FaderValue'))
+    end
     local cue = prop(object, 'cuedestination')
     if isHandle(cue) then described.cue = cueSummary(cue, targetHref) end
     return described
@@ -1754,8 +1770,6 @@ local function findEvent(track, id)
     error({ status = 404, message = 'No event ' .. tostring(id) .. ' in that track' }, 0)
 end
 
-local Events = {}
-
 -- The cues a track's events can fire, by number; nil if it doesn't drive a
 -- sequence.
 function Events.cues(track)
@@ -1767,8 +1781,25 @@ function Events.cues(track)
 end
 
 -- Checks what the body gives for an event or marker, before it's set.
-function Events.check(track, body, cues)
+-- `class` is that of the event being changed; a new one is whichever kind
+-- it's given values for.
+function Events.check(track, body, cues, class)
     seconds(body, 'timeSeconds')
+    local value = body.value
+    if value ~= nil and (type(value) ~= 'number' or not (value >= 0 and value <= 100)) then
+        error({ status = 400, message = 'value must be a number from 0 to 100' }, 0)
+    end
+    if value ~= nil and (isMarkerTrack(track) or (class and class ~= 'FaderEvent')) then
+        error({ status = 400, message = 'Only an event that moves a fader takes a value' }, 0)
+    end
+    if body.fader ~= nil then
+        if class then error({ status = 400, message = 'Which fader an event moves can\'t be changed: delete it and add another' }, 0) end
+        if value == nil then error({ status = 400, message = 'An event that moves a fader needs its value, from 0 to 100' }, 0) end
+        if not Events.FADERS[body.fader] then error({ status = 400, message = 'fader must be master, x, temp, rate or speed' }, 0) end
+    end
+    if (class == 'FaderEvent' or value ~= nil) and (body.cue ~= nil or body.token ~= nil) then
+        error({ status = 400, message = 'An event that moves a fader has no cue or token' }, 0)
+    end
     if isMarkerTrack(track) then
         if seconds(body, 'durationSeconds') == 0 then
             error({ status = 400, message = 'grandMA3 won\'t take a duration of 0: give more, or leave it out for a marker with no length' }, 0)
@@ -1794,6 +1825,7 @@ local function applyEvent(object, track, body, cues)
         return
     end
     if time then setOrRefuse(object, 'Time', time) end
+    if body.value ~= nil then setOrRefuse(object, 'FaderValue', string.format('%.2f', body.value)) end
     if body.token ~= nil then setOrRefuse(object, 'Token', body.token) end
     if body.cue ~= nil then
         Undo.keep(object)
@@ -1870,9 +1902,29 @@ function Events.updateTimecode(no, body)
     return describeTimecode(timecode)
 end
 
--- A new event goes in the track's first sub-track, which is added if it has
--- none yet, and a new marker in the marker track. Given a list, as `events`,
--- all are added or none.
+-- What a new event goes in, and what its id starts with: the first
+-- sub-track of its kind, added if there's none yet, or the marker track
+-- itself. grandMA3 has one for events that fire cues, and one for each
+-- fader that's moved.
+function Events.holder(track, fader)
+    if isMarkerTrack(track) then return track, '' end
+    local timeRange = children(track)[1]
+    if not timeRange then
+        error({ status = 400, message = 'That track has no time range to add an event to' }, 0)
+    end
+    local class = fader and 'FaderSubTrack' or 'CmdSubTrack'
+    for place, subTrack in ipairs(children(timeRange)) do
+        if className(subTrack) == class and (not fader or Events.faderOf(subTrack) == fader) then
+            return subTrack, '1.' .. place .. '.'
+        end
+    end
+    local added, subTrack = pcall(acquire, timeRange, class)
+    if not added or not isHandle(subTrack) then error({ status = 400, message = 'Could not add a sub-track for the event' }, 0) end
+    if fader then setOrRefuse(subTrack, 'FaderToken', Events.FADERS[fader]) end
+    return subTrack, '1.' .. childCount(timeRange) .. '.'
+end
+
+-- Given a list, as `events`, all are added or none.
 function Events.add(no, key, body)
     local _, track = findTimecodeTrack(no, key)
     body = body or {}
@@ -1883,38 +1935,31 @@ function Events.add(no, key, body)
         Events.check(track, item, cues)
     end
     if body.events then checkEach(list, 'Event', check) else check(body) end
-    local holder, prefix = track, ''
-    if not isMarkerTrack(track) then
-        local timeRange = children(track)[1]
-        if not timeRange then
-            error({ status = 400, message = 'That track has no time range to add an event to' }, 0)
-        end
-        holder, prefix = children(timeRange)[1], '1.1.'
-        if not holder then
-            local added
-            added, holder = pcall(acquire, timeRange)
-            if not added or not isHandle(holder) then error({ status = 400, message = 'Could not add a sub-track for the event' }, 0) end
-        end
-    end
-    local before, added = childCount(holder), {}
+    local holders, added = {}, {}
     local ok, failure = pcall(function()
         for place, item in ipairs(list) do
-            local made, object = pcall(acquire, holder)
+            local fader = item.value and (item.fader or 'master')
+            local holder = holders[fader or 'cues']
+            if not holder then
+                local object, prefix = Events.holder(track, fader)
+                holder = { object = object, prefix = prefix, count = childCount(object) }
+                holders[fader or 'cues'] = holder
+            end
+            local made, object = pcall(acquire, holder.object)
             if not made or not isHandle(object) then error({ status = 400, message = 'Could not add an event' }, 0) end
-            added[place] = object
+            holder.count = holder.count + 1
+            added[place] = { object = object, holder = holder.object, index = holder.count, id = holder.prefix .. holder.count }
             applyEvent(object, track, item, cues)
         end
     end)
     if not ok then
-        for place = #added, 1, -1 do pcall(function() Undo.remove(holder, before + place) end) end
+        for place = #added, 1, -1 do pcall(function() Undo.remove(added[place].holder, added[place].index) end) end
         error(failure, 0)
     end
     local target = prop(track, 'target')
     local targetHref = isHandle(target) and showHref(target) or nil
     local described = array()
-    for place, object in ipairs(added) do
-        described[place] = describeEvent({ id = prefix .. (before + place), object = object }, track, targetHref)
-    end
+    for place, entry in ipairs(added) do described[place] = describeEvent(entry, track, targetHref) end
     return body.events and { events = described } or described[1]
 end
 
@@ -1923,7 +1968,7 @@ function Events.update(no, key, id, body)
     local _, track = findTimecodeTrack(no, key)
     local entry = findEvent(track, id)
     local cues = Events.cues(track)
-    Events.check(track, body, cues)
+    Events.check(track, body, cues, className(entry.object))
     applyEvent(entry.object, track, body, cues)
     return answerEvent(entry.object, track)
 end
@@ -2142,7 +2187,8 @@ local function timecodeAction(no, action, body)
     if action ~= 'goto' then return act(timecode, 'timecode', action) end
     local seconds = tonumber(body and body.seconds)
     if not seconds or seconds < 0 then error({ status = 400, message = 'Send {"seconds": <from its start>}' }, 0) end
-    local ok, failure = pcall(function() timecode:Set('Cursor', string.format('%.3f', seconds)) end)
+    -- grandMA3 ignores exactly 0, so the start is a thousandth of a second in.
+    local ok, failure = pcall(function() timecode:Set('Cursor', string.format('%.3f', math.max(seconds, 0.001))) end)
     if not ok then error({ status = 400, message = 'Could not move its cursor: ' .. tostring(failure) }, 0) end
     return { seconds = seconds }
 end

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: MAson
-  version: 0.9.0
+  version: 0.10.0
   summary: A REST API for grandMA3, serving the show over plain HTTP and JSON.
   description: |
     A grandMA3 plugin that serves the show over plain HTTP, so other programs can read it and, once allowed, change it.
@@ -614,7 +614,7 @@ paths:
       tags: [Timecodes]
       operationId: getTrackEvents
       summary: A track's events, in time order
-      description: 'Each event''s time, what it fires and its cue, or for the marker track each marker''s time, name and duration. Each has an `id` to change it by.'
+      description: 'Each event''s time, what it fires and its cue, or the fader it moves and the `value` it gets to, or for the marker track each marker''s time, name and duration. Each has an `id` to change it by.'
       parameters:
         - $ref: '#/components/parameters/no'
         - $ref: '#/components/parameters/key'
@@ -645,7 +645,7 @@ paths:
       tags: [Timecodes]
       operationId: addTrackEvent
       summary: Add an event or marker, or a list of them
-      description: 'Needs creating allowed. An event goes in the track''s first sub-track, a marker in the marker track. `timeSeconds` is needed. A track with no sub-track yet is given one. Several are sent as `events`, and are all added, or none if any is wrong.'
+      description: 'Needs creating allowed. An event goes in the track''s first sub-track, a marker in the marker track, and an event with a `value` in a sub-track for the fader it moves. `timeSeconds` is needed. A track without the sub-track it needs is given one. Several are sent as `events`, and are all added, or none if any is wrong.'
       parameters:
         - $ref: '#/components/parameters/no'
         - $ref: '#/components/parameters/key'
@@ -673,6 +673,9 @@ paths:
               marker:
                 summary: A marker
                 value: { timeSeconds: 45.5, name: Bridge, durationSeconds: 8 }
+              fader:
+                summary: The Temp fader going up over 4 seconds
+                value: { events: [{ timeSeconds: 30, fader: temp, value: 0 }, { timeSeconds: 34, fader: temp, value: 100 }] }
               several:
                 summary: Several events
                 value: { events: [{ timeSeconds: 0, cue: 1 }, { timeSeconds: 11.64, cue: 2 }] }
@@ -4172,6 +4175,17 @@ components:
           type: string
           description: 'What an event fires.'
           example: Go+
+        fader:
+          type: string
+          enum: [master, x, temp, rate, speed]
+          description: 'Which fader an event moves, of what its track drives. Left out for one that fires a cue.'
+          example: temp
+        value:
+          type: number
+          minimum: 0
+          maximum: 100
+          description: 'An event that moves a fader: the level it gets to, from 0 to 100. grandMA3 moves it in a straight line from one of these to the next.'
+          example: 75.5
         cue: { $ref: '#/components/schemas/CueSummary' }
         name:
           type: string
@@ -4199,6 +4213,18 @@ components:
           type: string
           description: 'An event: what it fires.'
           example: Goto
+        value:
+          type: number
+          minimum: 0
+          maximum: 100
+          description: 'In place of a `cue` and `token`, for an event that moves a fader: the level it gets to, from 0 to 100. grandMA3 moves it in a straight line from one of these to the next.'
+          example: 75.5
+        fader:
+          type: string
+          enum: [master, x, temp, rate, speed]
+          default: master
+          description: 'With a `value`, when adding one: which fader of what its track drives. Moving `temp` up from 0 turns a sequence on, and back to 0 turns it off.'
+          example: temp
         name:
           type: string
           description: 'A marker: its name.'

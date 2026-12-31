@@ -22,7 +22,7 @@ The whole test also passed on onPC 2.5.1 with MAson 0.5.0 or earlier, before res
 | 2.2.1.1 | onPC on Mac | 0.5.0 and later | 2026-12-29 |
 | 2.2.5.2 | onPC on Mac | 0.5.0 and later | 2026-12-29 |
 | 2.3.2.0 | onPC on Mac | 0.5.0 and later | 2026-12-29 |
-| 2.4.2.2 | onPC on Mac | 0.8.0 and later | 2026-12-30 |
+| 2.4.2.2 | onPC on Mac | 0.10.0 and later | 2026-12-31 |
 | 2.5.1.1 | onPC on Mac | 0.5.0 and later | 2026-12-29 |
 
 

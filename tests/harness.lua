@@ -25,7 +25,13 @@ function Object:Children() return rawget(self, '_kids') end
 function Object:Count() return #rawget(self, '_kids') end
 function Object:Index() return rawget(self, '_index') end
 function Object:Parent() return rawget(self, '_parent') end
-function Object:Get(name) return rawget(self, '_props')[name:upper()] end
+-- A fader event's level is a whole number natively, rounded down, and shown to
+-- hundredths.
+function Object:Get(name, role)
+  local value = rawget(self, '_props')[name:upper()]
+  if name:upper() == 'FADERVALUE' then return role and string.format('%7.2f%%', value) or math.floor(value) end
+  return value
+end
 -- grandMA3 ignores a value it can't take, without saying so: a fake
 -- property with choices takes only those.
 function Object:Set(name, value)
@@ -47,6 +53,8 @@ function Object:Set(name, value)
     end
   end
   if class == 'Part' and name == 'NAME' and props.NO == 0 and parent then rawget(parent, '_props').NAME = value end
+  -- The start is ignored, however it's written.
+  if class == 'Timecode' and name == 'CURSOR' and tonumber(value) == 0 then return end
   if class == 'Timecode' and name == 'OFFSETTCSLOT' then props.RAWOFFSETTCSLOT = tonumber(value) * 16777216 end
   if class == 'Element' and value ~= nil then value = Object.element(props, name, value) end
   props[name] = value
@@ -102,6 +110,8 @@ function Object:Acquire(class, undo)
     for k, v in pairs({ NAME = 'Element ' .. #kids + 1, POSX = '0', POSY = '0', WIDTH = '1', HEIGHT = '1', ACTION = 'None', APPEARANCE = '', BORDERSIZE = '2', BORDERCOLOR = '808080FF',
       CUSTOMTEXTCOLOR = 'FFFFFFFF', CUSTOMTEXTSIZE = 'Default', VISIBILITYELEMENT = 'Visible', VISIBILITYBAR = 'Hidden' }) do o._props[k] = v end
   end
+  if class == 'FaderSubTrack' then o._props.FADERTOKEN = 0 end
+  if class == 'FaderEvent' then o._props.TIME = '0.000000'; o._props.FADERVALUE = '100'; o._props.TOKEN = 'FaderMaster' end
   if class == 'Cue' then o._props.NO = -1; o._kids[1] = #newCues % 2 == 0 and {} or nil; newCues[#newCues + 1] = o end
   kids[#kids + 1] = o; rawset(o, '_parent', self); rawset(o, '_index', #kids); return o
 end
@@ -129,7 +139,7 @@ function Object:Create(no, _, undo)
 end
 function Object:GetChildClass()
   local class = rawget(self, '_class')
-  return rawget(self, '_childClass') or ({ TimeRange = 'SubTrack', Sequences = 'Sequence', Timecodes = 'Timecode', Sequence = 'Cue', Layout = 'Element' })[class] or 'Child'
+  return rawget(self, '_childClass') or ({ TimeRange = 'SubTrack', FaderSubTrack = 'FaderEvent', Sequences = 'Sequence', Timecodes = 'Timecode', Sequence = 'Cue', Layout = 'Element' })[class] or 'Child'
 end
 function Object:Remove(i, undo) undoable(undo); self:Delete(i) end
 function Object:Delete(i)
@@ -718,6 +728,34 @@ do
   check('a track is emptied', code == 200 and answered.deleted == #listed.events and #select(2, ask('GET', events)).events == 0, json(answered))
   code, answered = ask('POST', events, '{"timeSeconds": 8, "cue": 1.5}')
   check('and filled again', code == 200 and answered.id == '1.1.1', json(answered))
+  -- Fader moves have a sub-track of their own, beside the cues'.
+  code, answered = ask('POST', events, '{"events": [{"timeSeconds": 1, "value": 0, "fader": "temp"}, {"timeSeconds": 2, "cue": 1}, {"timeSeconds": 3, "value": 75.55, "fader": "temp"}]}')
+  list = answered.events or {}
+  local ranges = emptyTrack._kids[1]._kids
+  local fades, at = ranges[#ranges], '1.' .. #ranges .. '.'
+  check('events that move the fader go in a sub-track for it', code == 200 and #list == 3 and list[1].id == at .. '1' and list[1].fader == 'temp' and list[1].value == 0 and list[2].id == '1.1.2'
+    and list[2].fader == nil and list[3].id == at .. '2' and list[3].value == 75.55 and fades._class == 'FaderSubTrack' and fades._props.FADERTOKEN == 'Temp', json(answered))
+  _, listed = ask('GET', events)
+  check('and are listed with the rest, in time order', #listed.events == 4 and listed.events[1].value == 0 and listed.events[3].value == 75.55 and listed.events[4].cue ~= nil, json(listed))
+  code, answered = ask('PATCH', events .. '/' .. at .. '2', '{"timeSeconds": 4, "value": 20}')
+  check('a fader event is changed', code == 200 and answered.timeSeconds == 4 and answered.value == 20 and answered.fader == 'temp', json(answered))
+  for _, wrong in ipairs({ '{"timeSeconds": 1, "value": 101}', '{"timeSeconds": 1, "value": -1}', '{"timeSeconds": 1, "value": "50"}', '{"timeSeconds": 1, "value": 5, "cue": 1}',
+    '{"timeSeconds": 1, "fader": "temp"}', '{"timeSeconds": 1, "value": 5, "fader": "crossfade"}', '{"events": [{"timeSeconds": 1, "value": 5}, {"timeSeconds": 1, "value": 5, "token": "Off"}]}' }) do
+    code, answered = ask('POST', events, wrong)
+    check('fader event refused: ' .. wrong, code == 400 and #fades._kids == 2, json(answered))
+  end
+  code, answered = ask('PATCH', events .. '/' .. at .. '1', '{"cue": 1}')
+  check('a fader event can\'t be given a cue', code == 400, json(answered))
+  code, answered = ask('PATCH', events .. '/1.1.1', '{"value": 5}')
+  check('nor a cue\'s event a fader', code == 400, json(answered))
+  code, answered = ask('POST', '/api/v1/timecodes/5/tracks/1.1/events', '{"timeSeconds": 1, "value": 5}')
+  check('nor a marker', code == 400, json(answered))
+  code, answered = ask('POST', events, '{"timeSeconds": 1, "value": 5}')
+  check('the master unless it says, apart from the others', code == 200 and answered.fader == 'master' and answered.id == '1.' .. #ranges .. '.1' and ranges[#ranges] ~= fades, json(answered))
+  ask('DELETE', events .. '/' .. answered.id)
+  code, answered = ask('DELETE', events)
+  check('both kinds are emptied', code == 200 and answered.deleted == 4 and #fades._kids == 0, json(answered))
+  ask('POST', events, '{"timeSeconds": 8, "cue": 1.5}')
   -- Each request that adds or deletes is one Oops, closed however it ends.
   local function steps(...)
     local from = #undos
@@ -991,6 +1029,8 @@ status = T.answer('POST', '/api/v1/masters/loud/1/fader', '{"value":50}')
 check('missing masters are 404', status == 404)
 status, body = T.answer('POST', '/api/v1/timecodes/5/goto', '{"seconds":12.5}')
 check('a timecode goes to a time', status == 200 and body.seconds == 12.5 and timecode.CURSOR == '12.500', json(body))
+status, body = T.answer('POST', '/api/v1/timecodes/5/goto', '{"seconds":0}')
+check('and to the start, which grandMA3 ignores as 0', status == 200 and body.seconds == 0 and timecode.CURSOR == '0.001', json(body))
 status = T.answer('POST', '/api/v1/timecodes/5/goto', '{"seconds":-1}')
 check('a time before its start is 400', status == 400)
 timecode.CURSOR = '1m2:15'
